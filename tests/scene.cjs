@@ -11,7 +11,7 @@ const fixture = `<!DOCTYPE html>
 <input id="chat" style="position:fixed;bottom:2px">
 
 <div class="top-left">
-<p id="pId"><span>500</span></p><p id="pCells"><span>1/384</span></p>
+<p id="pMass"><span>25 000</span></p><p id="pId"><span>500</span></p><p id="pCells"><span>1/384</span></p>
 <p id="pServer"><span>Beta2</span></p><p id="pMode"><span>Teams</span></p></div>
 <canvas id="canvas" width="1000" height="500"></canvas>
 <script type="module">
@@ -75,6 +75,13 @@ mF.setupGame=function(){
   addEventListener("keydown",e=>{
     if(e.code!=="Space")return;
     presses.push(aim);
+    if(window.opening){
+      if(player===501){
+        catchOpening();
+        channel.postMessage('opening');
+      }
+      return;
+    }
     if(window.four){
       if(player===500){
         finishPass();
@@ -103,6 +110,21 @@ mF.setupGame=function(){
     ui('pCells').querySelector('span').textContent=player===500?'4/384':'1/384';
     window.presses=[];
   };
+  window.prepareOpening=()=>{
+    window.four=false;
+    window.opening=true;
+    window.preparePass();
+    players[0].r=100;
+    players[1].r=105;
+    ui('pMass').querySelector('span').textContent=player===500?'4 000':'4 410';
+  };
+  function catchOpening(){
+    const first=players[0].r===100;
+    players[0].r=first?126:137;
+    players[1].r=first?74:52;
+    ui('pMass').querySelector('span').textContent=player===500?'6 500':'2 100';
+  }
+  channel.addEventListener('message',e=>{if(window.opening&&e.data==='opening')catchOpening()});
   function finishPass(){
     for(const c of players)c.r=c.owner===500?71:177;
   }

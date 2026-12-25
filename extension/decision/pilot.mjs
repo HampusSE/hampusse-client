@@ -225,10 +225,13 @@ class Pilot {
     this.lastAt = 0;
     this.count = null;
     this.lastNetwork = 0;
+    this.lastPeerPacket = 0;
     this.misses = 0;
     this.passCount = 0;
     this.passUntil = 0;
     this.lastPassAt = 0;
+    this.lastTransfer = null;
+    this.lastAttackAt = 0;
     this.chase = null;
   }
   suspend() {
@@ -237,12 +240,59 @@ class Pilot {
     this.target = null;
     this.chase = null;
     this.lastNetwork = 0;
+    this.lastPeerPacket = 0;
   }
   sent(decision, now) {
     this.gate.fired(decision.cooldown, now);
     this.pending = { ...decision.outcome, at: now };
     if (decision.pass) this.passCount++;
-    this.recoverUntil = now + 600;
+    else this.lastAttackAt = now;
+    this.recoverUntil = now + (decision.outcome.turn ? 250 : 600);
+  }
+  checkPass(team, state, f, own, now) {
+    const p = this.pending,
+      age = now - p.at;
+    const quick = !!p.turn;
+    if (age < (quick ? 100 : 750)) return;
+    const sameReceiver =
+      team?.partyConfirmed &&
+      team.ally === p.owner &&
+      team.lead.serverId === p.receiverId &&
+      team.partner?.count === 1;
+    const fresh =
+      !quick ||
+      (team?.turn?.key === p.turn.key &&
+        f.networkAt > p.packet &&
+        team.partner?.networkAt > p.peerPacket);
+    // The donor shrinking alone could mean an enemy caught the split.
+    const landed =
+      sameReceiver &&
+      fresh &&
+      age < (quick ? 1000 : 2200) &&
+      state.ownershipVerified &&
+      !team.movementOnly &&
+      !f.allyUncertain &&
+      mass(own) <= p.mass * 0.68 &&
+      team.lead.radius ** 2 >= p.received + p.mass * 0.3;
+    if (landed) {
+      this.lastPassAt = now;
+      if (quick)
+        this.lastTransfer = {
+          at: now,
+          received: team.lead.radius ** 2,
+          key: p.turn.key,
+          sequence: p.turn.sequence + 1,
+        };
+    } else if (quick && age < 1000 && (!team || (team.partyConfirmed && team.ally === p.owner))) {
+      return;
+    }
+    if (!landed || (!quick && this.passCount >= 3)) {
+      this.passUntil = now + (quick ? 3500 : 12000);
+      this.passCount = 0;
+    }
+    if (quick) this.passCount = 0;
+    this.pending = null;
+    this.gate.reset();
   }
   update(state, f, allies = [], now = Date.now(), team = null) {
     if (!usable(state, f, now)) {
@@ -272,24 +322,12 @@ class Pilot {
       this.count = f.count;
       this.recoverUntil = now + 500;
     }
-    if (this.pending && now - this.pending.at >= 750) {
+    if (this.pending?.received) {
+      this.checkPass(team, state, f, own, now);
+      if (this.lastPassAt === now) return wait('Pass confirmed');
+    } else if (this.pending && now - this.pending.at >= 750) {
       const p = this.pending;
-      if (p.received) {
-        const gained =
-          team?.ally === p.owner &&
-          team.partyConfirmed &&
-          state.ownershipVerified &&
-          !team.movementOnly &&
-          team.lead.serverId === p.receiverId &&
-          now - p.at < 2200 &&
-          team.lead.radius ** 2 >= p.received + p.mass * 0.3;
-        const sent = mass(own) <= p.mass * 0.68;
-        if (gained && sent) this.lastPassAt = now;
-        if (!gained || !sent || this.passCount >= 3) {
-          this.passUntil = now + 12000;
-          this.passCount = 0;
-        }
-      } else if (now - p.at < 2200 && mass(own) < p.mass * 1.025) {
+      if (now - p.at < 2200 && mass(own) < p.mass * 1.025) {
         this.misses = Math.min(this.misses + 1, 4);
         this.blocked.set(p.owner, now + 3000 * this.misses);
       } else this.misses = 0;
@@ -334,6 +372,15 @@ class Pilot {
       this.gate.reset();
       return { action: 'move', reason: 'Receiving mass', aim: projectedAim({ x: 0, y: 0 }, f) };
     }
+    if (
+      this.pending?.turn &&
+      team?.turn?.phase === 'waiting' &&
+      now - this.pending.at < 350 &&
+      !nearby.some((o) => o.gap < o.r) &&
+      (!f.bounds || own.every((p) => edges(p, f.bounds) > p.radius * 1.6))
+    ) {
+      return { action: 'move', reason: 'Checking pass', aim: projectedAim({ x: 0, y: 0 }, f) };
+    }
     const openings = intercept(own, other, bursts, this.blocked, team);
     // Don't follow a faster player around the map while losing ground.
     const pursued = other.find((c) => c.serverId === this.target);
@@ -360,9 +407,12 @@ class Pilot {
           return pass;
         }
         const aim = { ...pass, action: 'move' };
+        if (this.gate.key !== pass.key) this.gate.reset();
         if (f.networkAt <= this.lastNetwork) return aim;
+        if (team.turn && team.partner.networkAt <= this.lastPeerPacket) return aim;
         this.lastNetwork = f.networkAt;
-        if (!this.gate.observe(pass, state.observedAt, 3, now)) return aim;
+        this.lastPeerPacket = team.partner.networkAt || 0;
+        if (!this.gate.observe(pass, state.observedAt, pass.confirmations, now)) return aim;
         return { ...pass, action: 'split', reason: 'Passing mass' };
       }
     }

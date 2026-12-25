@@ -1,3 +1,4 @@
+import { rotation } from './rotation.mjs';
 import { readMode } from './mode.mjs';
 
 function largest(pieces) {
@@ -60,20 +61,30 @@ function pairing(a, b, now = Date.now()) {
     donor.own.length <= 8 &&
     receiver.own.length === 1 &&
     receiver.lead.radius >= donor.lead.radius * 1.03;
-  const consolidate = (a.auto && canFeed(local, peer)) || (b.auto && canFeed(peer, local));
+  const partyConfirmed =
+    privateParty || (!!local.f.partyHash && local.f.partyHash === peer.f.partyHash);
+  const turn =
+    partyConfirmed && readMode(local.f).name === 'Beta2' ? rotation(a, b, local, peer, now) : null;
+  const consolidate = turn
+    ? !['play', 'waiting'].includes(turn.phase)
+    : (a.auto && canFeed(local, peer)) || (b.auto && canFeed(peer, local));
   const ratio = local.own.length === 1 && peer.own.length === 1 ? 1.01 : 1.35;
   const strongerPeer = peer.lead.radius > local.lead.radius * ratio;
   const strongerLocal = local.lead.radius > peer.lead.radius * ratio;
-  const support = consolidate
-    ? local.own.length > 1
-    : !b.auto || (a.auto && (strongerPeer || (!strongerLocal && a.index > b.index)));
+  const support = turn
+    ? turn.donor === local.state.selfOwnerId
+    : consolidate
+      ? local.own.length > 1
+      : !b.auto || (a.auto && (strongerPeer || (!strongerLocal && a.index > b.index)));
   return {
     ally,
+    turn,
     consolidate,
     movementOnly: !local.state.ownershipVerified || !peer.state.ownershipVerified,
     partner: {
       cells: peer.state.cells,
       count: peer.f.count,
+      networkAt: peer.f.networkAt,
       party: peer.f.partyHash,
       ping: peer.f.ping,
       obstacles: peer.f.obstacles,
@@ -89,7 +100,7 @@ function pairing(a, b, now = Date.now()) {
       busy: !!peer.f.editing || b.editing || b.driver?.checking || b.driver?.down,
     },
     privateParty,
-    partyConfirmed: privateParty || (!!local.f.partyHash && local.f.partyHash === peer.f.partyHash),
+    partyConfirmed,
     lead: peer.lead,
     pieces: peer.own,
     support,
@@ -136,6 +147,13 @@ function formation(team, goal, others) {
       direction: toward(x + (q.vx || 0) * 0.15, y + (q.vy || 0) * 0.15),
     };
   }
+  if (
+    team.turn?.phase === 'play' &&
+    !team.support &&
+    goal.serverId &&
+    goal.direction.x * x + goal.direction.y * y < -0.3 * d
+  )
+    return goal;
   if (d < gap * 1.35) return { reason: 'Spacing', direction: toward(-x || (!y ? 1 : 0), -y) };
   if (!team.partyConfirmed && team.otherAuto && d > gap * 2.35) {
     const lead = Math.min(0.35, (d / (Math.hypot(q.vx || 0, q.vy || 0) + 1)) * 0.25);
@@ -210,6 +228,8 @@ function squad(client, clients, now = Date.now()) {
   if (team) {
     for (const m of mates.slice(1)) {
       team.partner = null;
+      team.turn = null;
+      team.consolidate = false;
       team.movementOnly ||= m.movementOnly;
       team.pieces.push(...m.pieces);
       team.partyConfirmed = team.partyConfirmed && m.partyConfirmed;

@@ -176,12 +176,14 @@ function create(id, setup) {
             ? game.driver.status
             : mode + ' · ' + f.cells.length + ' cells'
           : f?.issue || game.label;
-    const recentPass = players().find(
-      (p) =>
-        p.driver?.pilot.lastPassAt &&
-        Date.now() - p.driver.pilot.lastPassAt < 4000 &&
-        (p === game || p === primary || game === primary),
-    );
+    const recentPass = players()
+      .filter(
+        (p) =>
+          p.driver?.pilot.lastPassAt &&
+          Date.now() - p.driver.pilot.lastPassAt < 4000 &&
+          (p === game || p === primary || game === primary),
+      )
+      .sort((a, b) => b.driver.pilot.lastPassAt - a.driver.pilot.lastPassAt)[0];
     const joining = game === primary && (opening || pending.values().next().value?.action);
     const child =
       game === primary &&
@@ -314,6 +316,13 @@ async function observe(game) {
     radar.remove(id);
     if (f.lobby || !f.cells.length) game.label = 'Waiting for fresh cells';
     return;
+  }
+  const previous = tracker.radarSnapshot;
+  if (f.count > 0 && f.selfOwnerId) {
+    f.spawnedAt =
+      previous?.count > 0 && previous.lobby === f.lobby && previous.selfOwnerId === f.selfOwnerId
+        ? previous.spawnedAt
+        : Date.now();
   }
   tracker.radarSnapshot = f;
   game.editing = f.editing;

@@ -205,6 +205,26 @@ async function run() {
     await p.keyboard.press('F8');
     await auto(mate, false);
     await auto(p, false);
+    for (const page of [p, mate])
+      await page.evaluate(() => (document.querySelector('#pCells span').textContent = '0/384'));
+    await delay(350);
+    await Promise.all([p, mate].map((page) => page.evaluate(() => window.prepareOpening())));
+    await delay(400);
+    await button(mate, 'toggle').click();
+    await auto(mate, true);
+    await button(p, 'toggle').click();
+    await auto(p, true);
+    await mate.waitForFunction(() => presses.length >= 2, null, { polling: 50 });
+    await delay(550);
+    assert.deepEqual(await mate.evaluate(() => presses), [
+      [510, 263],
+      [510, 263],
+    ]);
+    assert.deepEqual(await p.evaluate(() => presses), []);
+    console.log('Opening: larger P2 fed P1 twice after respawn and stopped at the reserve.');
+    await p.keyboard.press('F8');
+    await auto(mate, false);
+    await auto(p, false);
     await mate.evaluate(() => (document.querySelector('#pServer span').textContent = 'Another'));
     await map.filter({ hasText: '2 views' }).waitFor({ state: 'hidden' });
     console.log(

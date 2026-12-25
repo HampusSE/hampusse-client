@@ -23,7 +23,9 @@ Windows share your browser login. Pairing needs distinct in-game IDs. P1 sends `
 
 Use **Tile** to keep both games rendering. A hidden player can steer on fresh positions, but splits need a verified view. A stale feed pauses Auto.
 
-In Beta2, Auto can pass mass from up to eight pieces to one teammate. Both views must agree on every piece and the lane must be clear. Auto checks for a loss on one side and a gain on the other before splitting again. A donor keeps a piece in play.
+In Beta2 with both players on Auto, P2 tries to feed P1 at spawn. After a fight, either player can pass up to eight pieces into a single teammate. The receiver can take a shot and pass back once their teammate can catch it.
+
+Both views must agree on the pieces and the lane must be clear. Each follow-up needs a matching loss and gain. Auto keeps a piece in play.
 
 Use only where permitted. The tests simulate the Gota.io 3.9.2 renderer. I also tested joining a private party and sharing radar in Beta2 on Brave. Game updates can break tracking.
 

@@ -129,7 +129,15 @@ function assess(state, frame, settings, now = Date.now(), allies = []) {
           const vx = dx - (o.vx || 0) * lead,
             vy = dy - (o.vy || 0) * lead;
           const u = Math.max(0, Math.min(1, (ox * vx + oy * vy) / (vx * vx + vy * vy || 1)));
-          const buffer = Math.min(r * 0.5, settings.dangerRadiusPx / scale);
+          // After a catch, a donor behind the launch needs clearance for the
+          // stationary half, but isn't in the path of the departing half.
+          const behind =
+            settings.team?.turn?.phase === 'play' &&
+            !settings.team.support &&
+            o.ownerId === settings.team.ally &&
+            ox * dx + oy * dy < 0 &&
+            u === 0;
+          const buffer = Math.min(r * (behind ? 0.2 : 0.5), settings.dangerRadiusPx / scale);
           return (
             Math.hypot(ox - u * vx, oy - u * vy) < o.radius + r + buffer ||
             Math.hypot(ox + (o.vx || 0) * lead, oy + (o.vy || 0) * lead) < o.radius + r + buffer

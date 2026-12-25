@@ -7,6 +7,7 @@ export function handoff(team, state, f) {
   if (
     !team?.partner ||
     !team.partyConfirmed ||
+    ['play', 'waiting'].includes(team.turn?.phase) ||
     team.movementOnly ||
     team.pieces.length !== team.partner.count ||
     f.disrupted ||
@@ -43,7 +44,9 @@ export function handoff(team, state, f) {
   const radius = Math.max(...sources.map((p) => p.radius));
   const smallest = Math.min(...sources.map((p) => p.radius));
   const total = sources.reduce((sum, p) => sum + p.radius ** 2, 0);
-  if (receiver.radius < radius * 0.99 || receiver.radius > radius * 3.1) return null;
+  const quick = !!team.turn;
+  if (receiver.radius < radius * (quick ? 0.91 : 0.99) || receiver.radius > radius * 3.1)
+    return null;
 
   // Space launches all eligible cells together. Don't strand an outlier or
   // spend a split when a small piece is already being absorbed.
@@ -75,13 +78,20 @@ export function handoff(team, state, f) {
     for (const other of view) {
       if (ids.has(other.serverId) || (other.isPlayer && other.radius < smallest * 0.52)) continue;
       const clearance = other.radius * 2.7 + radius * 2.6;
-      const projected = { x: other.x + (other.vx || 0) * 0.3, y: other.y + (other.vy || 0) * 0.3 };
+      // A fast fragment can cross the lane and leave it between two samples.
+      const vx = (other.vx || 0) * 0.3,
+        vy = (other.vy || 0) * 0.3;
+      const speed2 = vx * vx + vy * vy;
       if (
-        participants.some(
-          (p) =>
-            Math.min(distance(other, p), distance(projected, p)) <
-            clearance + (p === receiver ? receiver.radius : 0),
-        )
+        participants.some((p) => {
+          const dx = p.x - other.x,
+            dy = p.y - other.y;
+          const t = Math.max(0, Math.min(1, (dx * vx + dy * vy) / (speed2 || 1)));
+          return (
+            Math.hypot(dx - vx * t, dy - vy * t) <
+            clearance + (p === receiver ? receiver.radius : 0)
+          );
+        })
       )
         return null;
     }
@@ -121,6 +131,8 @@ export function handoff(team, state, f) {
     aim,
     key: [
       'pass',
+      team.turn?.key || '',
+      team.turn?.phase || '',
       sources[0].ownerId,
       ...sources.map((p) => p.serverId).sort((a, b) => a - b),
       receiver.ownerId,
@@ -130,9 +142,13 @@ export function handoff(team, state, f) {
     targetId: receiver.id,
     pass: true,
     privateParty: team.privateParty,
-    cooldown: 1100,
+    cooldown: quick ? 300 + Math.round(Math.max(f.ping || 0, team.partner.ping || 0) * 0.8) : 1100,
+    confirmations: quick ? 2 : 3,
     outcome: {
       owner: receiver.ownerId,
+      turn: team.turn,
+      peerPacket: team.partner.networkAt,
+      packet: f.networkAt,
       receiverId: receiver.serverId,
       mass: total,
       received: receiver.radius ** 2,

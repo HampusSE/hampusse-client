@@ -45,6 +45,7 @@ export function installStateInspector() {
         width: innerWidth,
         height: innerHeight,
         count: snapshot.count,
+        mass: snapshot.mass,
         limit: snapshot.limit,
         menu: snapshot.menu,
         obstacles: snapshot.obstacles,
@@ -272,6 +273,8 @@ export function openScene(
     }
 
     const pieces = document.querySelector('#pCells span')?.textContent?.split('/');
+    const massText = document.querySelector('#pMass span')?.textContent || '';
+    snapshot.mass = Number(massText.replace(/[\s,]/g, ''));
     snapshot.count = Number(pieces?.[0]);
     snapshot.limit = Number(pieces?.[1]);
     const menu = document.querySelector('#main');

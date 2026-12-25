@@ -131,6 +131,7 @@ class Driver {
         Date.now() - snapshot.observedAt > 160 ||
         Date.now() - snapshot.networkAt > 215 ||
         snapshot.disrupted ||
+        (result.pass && snapshot.ping > 160) ||
         (snapshot.uncertain && !t.team?.partyConfirmed) ||
         !t.sameLobby(snapshot) ||
         !Array.isArray(snapshot.cells) ||

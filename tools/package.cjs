@@ -8,6 +8,7 @@ const files = [
   'decision/handoff.mjs',
   'decision/mode.mjs',
   'decision/pilot.mjs',
+  'decision/rotation.mjs',
   'decision/target.mjs',
   'decision/team.mjs',
   'match.mjs',
