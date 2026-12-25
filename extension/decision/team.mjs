@@ -66,7 +66,7 @@ function pairing(a, b, now = Date.now()) {
   const turn =
     partyConfirmed && readMode(local.f).name === 'Beta2' ? rotation(a, b, local, peer, now) : null;
   const consolidate = turn
-    ? !['play', 'waiting'].includes(turn.phase)
+    ? !['play', 'waiting', 'catch', 'anchor'].includes(turn.phase)
     : (a.auto && canFeed(local, peer)) || (b.auto && canFeed(peer, local));
   const ratio = local.own.length === 1 && peer.own.length === 1 ? 1.01 : 1.35;
   const strongerPeer = peer.lead.radius > local.lead.radius * ratio;
@@ -90,9 +90,10 @@ function pairing(a, b, now = Date.now()) {
       obstacles: peer.f.obstacles,
       disrupted: peer.f.disrupted,
       incoming:
-        b.driver?.pilot?.pending?.received > 0 &&
-        b.driver.pilot.pending.owner === local.state.selfOwnerId &&
-        now - b.driver.pilot.pending.at < 620,
+        (turn?.phase === 'catch' && !support) ||
+        (b.driver?.pilot?.pending?.received > 0 &&
+          b.driver.pilot.pending.owner === local.state.selfOwnerId &&
+          now - b.driver.pilot.pending.at < 620),
       recovering:
         b.driver?.pilot?.passUntil > now ||
         b.driver?.pilot?.recoverUntil > now ||
@@ -124,6 +125,17 @@ function pairing(a, b, now = Date.now()) {
     ),
   };
 }
+// Recheck after aiming in case a teammate has just started a pass.
+export function holdingForPartner(team) {
+  const turn = team?.turn;
+  if (!turn) return false;
+  return (
+    turn.phase === 'waiting' ||
+    (turn.counter && team.support) ||
+    (!team.support && ['anchor', 'catch', 'combine', 'return'].includes(turn.phase))
+  );
+}
+
 function formation(team, goal, others) {
   if (!team || goal.reason === 'Regrouping') return goal;
   const { local: p, lead: q } = team;
@@ -135,6 +147,16 @@ function formation(team, goal, others) {
     const len = Math.hypot(x, y) || 1;
     return { x: x / len, y: y / len };
   };
+  if (team.turn?.phase === 'anchor' && !team.support) {
+    // Stay one short split away, out of the way of the lead cell.
+    const delta = Math.min(1, Math.max(-1, (d / gap - 1.1) * 5));
+    const vx = (q.vx || 0) * 0.18,
+      vy = (q.vy || 0) * 0.18;
+    const dx = x * delta + vx,
+      dy = y * delta + vy;
+    const scale = Math.max(gap * 0.36, Math.hypot(dx, dy));
+    return { reason: 'Ready to catch', direction: { x: dx / scale, y: dy / scale } };
+  }
   if (
     team.consolidate &&
     team.partyConfirmed &&
@@ -204,7 +226,12 @@ function squad(client, clients, now = Date.now()) {
     const pair = pairing(client, peer, now);
     const other = peer.tracker.radarSnapshot;
     if (pair) {
-      client.lastAllies.set(peer.id, { lobby: frame.lobby, owner: pair.ally, at: now });
+      client.lastAllies.set(peer.id, {
+        lobby: frame.lobby,
+        owner: pair.ally,
+        confirmed: pair.partyConfirmed,
+        at: now,
+      });
       mates.push(pair);
       allies.add(pair.ally);
     } else {
@@ -237,5 +264,31 @@ function squad(client, clients, now = Date.now()) {
     }
   }
   return { team, allies: [...allies], uncertain };
+}
+// During a split, the HUD count can lead the ownership table by a packet.
+// Only permit steering in that gap. squad() still vetoes all split inputs.
+export function steeringGrace(game, primary, now = Date.now()) {
+  const last = game.lastAllies?.get(primary.id);
+  const a = game.tracker.radarSnapshot,
+    b = primary.tracker.radarSnapshot;
+  return !!(
+    last &&
+    a?.lobby &&
+    last.lobby === a.lobby &&
+    b?.lobby === a.lobby &&
+    last.confirmed &&
+    now - last.at <= 600 &&
+    b.alive &&
+    !b.menu &&
+    a.inParty &&
+    b.inParty &&
+    (!a.partyHash || !b.partyHash || a.partyHash === b.partyHash) &&
+    (!b.selfOwnerId || last.owner === b.selfOwnerId) &&
+    last.owner !== a.selfOwnerId &&
+    now - b.observedAt <= 210 &&
+    now - b.networkAt <= 210 &&
+    b.networkAt <= now + 25 &&
+    b.observedAt <= now + 25
+  );
 }
 export { pairing, formation, squad };

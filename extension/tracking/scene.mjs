@@ -331,6 +331,14 @@ export function openScene(
       if (display) tracker.setDisplay(display);
       const state = tracker.state();
       const menu = document.querySelector('#main');
+      if (socket?.readyState > 1) {
+        const idle = [...document.querySelectorAll('.popup-panel, [role=alert]')].some(
+          (panel) =>
+            panel.checkVisibility({ visibilityProperty: true }) &&
+            /\b(?:afk|inactivity|inactive|idle)\b/i.test(panel.textContent),
+        );
+        return { error: 'disconnected', idle };
+      }
       if (!tracker.status().enabled || socket?.readyState !== 1 || !surface.isConnected)
         return null;
       return {

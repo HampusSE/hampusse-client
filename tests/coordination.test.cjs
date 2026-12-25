@@ -209,3 +209,28 @@ test('a modestly larger P2 can receive without changing party leadership', () =>
   a.auto = false;
   assert(pairing(b, a, 1000).support);
 });
+
+test('a brief P1 count mismatch permits P2 steering only in a fresh confirmed party', () => {
+  const { steeringGrace } = require('../extension/decision/team.mjs');
+  const a = view(0, 0, false),
+    b = view(1, 250);
+  const peer = a.tracker.radarSnapshot;
+  peer.inParty = b.tracker.radarSnapshot.inParty = true;
+  const pair = squad(b, [a, b], 1000);
+  assert(pair.team.partyConfirmed);
+  peer.count = 16;
+  const transition = squad(b, [a, b], 1040);
+  assert(transition.uncertain);
+  assert.equal(transition.team, null);
+  assert.deepEqual(transition.allies, [1]);
+  assert(steeringGrace(b, a, 1040));
+  assert(!steeringGrace(b, a, 1240));
+  peer.observedAt = peer.networkAt = 1580;
+  assert(steeringGrace(b, a, 1580));
+  assert(!steeringGrace(b, a, 1610));
+  peer.partyHash = 'other';
+  assert(!steeringGrace(b, a, 1580));
+  peer.partyHash = 'a';
+  peer.selfOwnerId = 7;
+  assert(!steeringGrace(b, a, 1580));
+});

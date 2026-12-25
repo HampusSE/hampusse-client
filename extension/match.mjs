@@ -3,7 +3,7 @@ import { Session, playable } from './tracking/session.mjs';
 import { CellStore } from './tracking/cell-store.mjs';
 import { RadarStore } from './tracking/radar-store.mjs';
 import { Driver } from './decision/driver.mjs';
-import { squad, pairing } from './decision/team.mjs';
+import { squad, pairing, steeringGrace, holdingForPartner } from './decision/team.mjs';
 import { readMode } from './decision/mode.mjs';
 import { setupMate } from './team-setup.mjs';
 
@@ -30,6 +30,7 @@ function room(f, id) {
 
 function setAuto(game, on) {
   game.auto = on && game.role !== 'scout';
+  game.session.lastMoveAt = 0;
   if (!game.auto) game.life = null;
   game.driver.pause(true);
   game.publish();
@@ -110,7 +111,7 @@ function create(id, setup) {
     if (!game.setup) return true;
     const peer = primary?.tracker.radarSnapshot;
     if (!peer || peer.lobby !== f.lobby) return false;
-    if (pairing(game, primary)) return true;
+    if (pairing(game, primary) || steeringGrace(game, primary)) return true;
     // A respawning leader should not leave a live support player stranded.
     return (
       peer.count === 0 &&
@@ -154,6 +155,7 @@ function create(id, setup) {
         const pass = handoff(group.team, tracker.store.read(), f);
         return pass?.action === 'candidate' && pass.key === result.key;
       }
+      if (holdingForPartner(group.team)) return false;
       return (
         !group.uncertain &&
         !group.allies.includes(owner) &&
@@ -169,13 +171,16 @@ function create(id, setup) {
     const good = f && store.read().selfVerified;
     const mode = good ? readMode(f).name : '';
     const label =
-      Date.now() - game.noticeAt < 2800
+      game.disconnectNote ||
+      (Date.now() - game.noticeAt < 2800
         ? game.notice
         : good
           ? game.auto
-            ? game.driver.status
+            ? f.editing || game.editing
+              ? 'Paused · editing'
+              : game.driver.status
             : mode + ' · ' + f.cells.length + ' cells'
-          : f?.issue || game.label;
+          : f?.issue || game.label);
     const recentPass = players()
       .filter(
         (p) =>
@@ -284,6 +289,17 @@ async function observe(game) {
   if (game.isDestroyed()) return;
   if (!f || f.error) {
     game.label = 'Waiting for game scene';
+    if (f?.error === 'disconnected') {
+      const cause = f.idle ? 'Disconnected · game reported inactivity' : 'Game connection closed';
+      const last = session.lastMoveAt;
+      const elapsed = last ? Math.max(0, Math.round((Date.now() - last) / 1000)) : null;
+      const detail =
+        elapsed === null ? 'no aim confirmed' : 'last aim ' + elapsed + 's before close';
+      game.disconnectNote = game.auto ? cause + ' · ' + detail : cause;
+      session.lastMoveAt = 0;
+      game.life = null;
+      game.nextScan = Date.now() + 1200;
+    }
     tracker.store.clear();
     tracker.radarSnapshot = null;
     radar.remove(id);
@@ -300,6 +316,7 @@ async function observe(game) {
     return;
   }
   f.lobby = room(f, id);
+  if (f.lobby) game.disconnectNote = '';
   f.partyHash = f.party || null;
   if (
     tracker.radarSnapshot &&

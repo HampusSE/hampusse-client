@@ -23,7 +23,7 @@ Windows share your browser login. Pairing needs distinct in-game IDs. P1 sends `
 
 Use **Tile** to keep both games rendering. A hidden player can steer on fresh positions, but splits need a verified view. A stale feed pauses Auto.
 
-In Beta2 with both players on Auto, P2 tries to feed P1 at spawn. After a fight, either player can pass up to eight pieces into a single teammate. The receiver can take a shot and pass back once their teammate can catch it.
+In Beta2, P2 feeds a single-cell P1 at spawn and during quiet stretches. Split manually on P1 and P2 stays close for the return. When both players use Auto, a clean line can set up a pass into an attack. A fresh enemy split can interrupt the feed.
 
 Both views must agree on the pieces and the lane must be clear. Each follow-up needs a matching loss and gain. Auto keeps a piece in play.
 

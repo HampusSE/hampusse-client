@@ -198,8 +198,8 @@ class SplitGate {
     this.count = 0;
     this.at = 0;
   }
-  observe(plan, at, required, now = Date.now()) {
-    if (now < this.until || plan.action !== 'candidate') {
+  observe(plan, at, required, now = Date.now(), earlyReturn = false) {
+    if ((now < this.until && !(earlyReturn && plan.pass)) || plan.action !== 'candidate') {
       this.reset();
       return false;
     }

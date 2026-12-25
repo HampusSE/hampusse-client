@@ -7,7 +7,7 @@ export function handoff(team, state, f) {
   if (
     !team?.partner ||
     !team.partyConfirmed ||
-    ['play', 'waiting'].includes(team.turn?.phase) ||
+    ['play', 'waiting', 'catch', 'anchor'].includes(team.turn?.phase) ||
     team.movementOnly ||
     team.pieces.length !== team.partner.count ||
     f.disrupted ||
@@ -45,7 +45,8 @@ export function handoff(team, state, f) {
   const smallest = Math.min(...sources.map((p) => p.radius));
   const total = sources.reduce((sum, p) => sum + p.radius ** 2, 0);
   const quick = !!team.turn;
-  if (receiver.radius < radius * (quick ? 0.91 : 0.99) || receiver.radius > radius * 3.1)
+  const maxRatio = quick && team.turn.feedingHost ? 6 : 3.1;
+  if (receiver.radius < radius * (quick ? 0.91 : 0.99) || receiver.radius > radius * maxRatio)
     return null;
 
   // Space launches all eligible cells together. Don't strand an outlier or
@@ -59,7 +60,7 @@ export function handoff(team, state, f) {
       d > receiver.radius + p.radius * 4.5
     )
       return null;
-    if (d > receiver.radius * 0.85 + p.radius * mode.rules.reach) ready = false;
+    if (d > receiver.radius * (quick ? 0.95 : 0.85) + p.radius * mode.rules.reach) ready = false;
   }
   const participants = [receiver, ...sources];
   const ids = new Set(participants.map((p) => p.serverId));
@@ -77,6 +78,12 @@ export function handoff(team, state, f) {
     }
     for (const other of view) {
       if (ids.has(other.serverId) || (other.isPlayer && other.radius < smallest * 0.52)) continue;
+      if (
+        team.turn?.phase === 'boost' &&
+        other.serverId === team.turn.target &&
+        other.ownerId === team.turn.targetOwner
+      )
+        continue;
       const clearance = other.radius * 2.7 + radius * 2.6;
       // A fast fragment can cross the lane and leave it between two samples.
       const vx = (other.vx || 0) * 0.3,
@@ -133,6 +140,8 @@ export function handoff(team, state, f) {
       'pass',
       team.turn?.key || '',
       team.turn?.phase || '',
+      team.turn?.target || '',
+      team.turn?.targetOwner || '',
       sources[0].ownerId,
       ...sources.map((p) => p.serverId).sort((a, b) => a - b),
       receiver.ownerId,

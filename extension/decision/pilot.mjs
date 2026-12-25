@@ -1,6 +1,6 @@
 import { handoff } from './handoff.mjs';
 import { SplitReads, intercept } from './bursts.mjs';
-import { formation } from './team.mjs';
+import { formation, holdingForPartner } from './team.mjs';
 import { readMode } from './mode.mjs';
 import { assess, SplitGate } from './target.mjs';
 
@@ -151,12 +151,49 @@ function objective(own, others, f, rules, previousTarget, now, recover, blocked)
     x: 0,
     y: 0,
   });
-  const toward = (p) => unit(p.x - center.x, p.y - center.y);
+  // At the cap a stretched line can't split again. Steer the heavy end
+  // into a nearby catch while the tail follows, instead of parking to merge.
   if (
-    own.length > 1 &&
-    (recover || own.some((p) => Math.hypot(p.x - center.x, p.y - center.y) > largest.radius * 2.7))
+    f.count === f.limit &&
+    f.count >= 8 &&
+    rules.attack &&
+    largest.radius ** 2 >= mass(own) * 0.55
   ) {
-    return { reason: 'Regrouping', direction: { x: 0, y: 0 } };
+    let best = null;
+    for (const t of others) {
+      if (
+        !t.isPlayer ||
+        !t.ownerId ||
+        t.protected ||
+        blocked.has(t.ownerId) ||
+        t.radius > largest.radius * 0.78 ||
+        t.radius < largest.radius * 0.18
+      )
+        continue;
+      const x = t.x + (t.vx || 0) * 0.15 - largest.x;
+      const y = t.y + (t.vy || 0) * 0.15 - largest.y;
+      const d = Math.hypot(x, y);
+      if (d > largest.radius * 2.4 || x * (largest.x - center.x) + y * (largest.y - center.y) <= 0)
+        continue;
+      const value = t.radius ** 2 / (d + largest.radius);
+      if (!best || value > best.value)
+        best = {
+          value,
+          reason: 'Driving forward',
+          direction: unit(x, y),
+          serverId: t.serverId,
+          targetId: t.id,
+        };
+    }
+    if (best) return best;
+  }
+  const toward = (p) => unit(p.x - center.x, p.y - center.y);
+  if (own.length > 1 && recover) return { reason: 'Regrouping', direction: { x: 0, y: 0 } };
+  // A wide formation can stay split for a long time. Once the launch
+  // settles, bring the tail toward the lead instead of holding centre.
+  if (own.some((p) => Math.hypot(p.x - center.x, p.y - center.y) > largest.radius * 2.7)) {
+    const lead = toward(largest);
+    if (lead.x || lead.y) return { reason: 'Closing the gap', direction: lead };
   }
   let best = 0,
     goal = null;
@@ -232,10 +269,14 @@ class Pilot {
     this.lastPassAt = 0;
     this.lastTransfer = null;
     this.lastAttackAt = 0;
+    this.returnReady = null;
+    this.manualFeed = null;
     this.chase = null;
   }
   suspend() {
     this.gate.reset();
+    this.returnReady = null;
+    this.manualFeed = null;
     this.previous = null;
     this.target = null;
     this.chase = null;
@@ -244,6 +285,7 @@ class Pilot {
   }
   sent(decision, now) {
     this.gate.fired(decision.cooldown, now);
+    this.returnReady = null;
     this.pending = { ...decision.outcome, at: now };
     if (decision.pass) this.passCount++;
     else this.lastAttackAt = now;
@@ -276,12 +318,14 @@ class Pilot {
       team.lead.radius ** 2 >= p.received + p.mass * 0.3;
     if (landed) {
       this.lastPassAt = now;
+      if (quick) this.recoverUntil = now;
       if (quick)
         this.lastTransfer = {
           at: now,
           received: team.lead.radius ** 2,
           key: p.turn.key,
           sequence: p.turn.sequence + 1,
+          boosted: p.turn.phase === 'boost',
         };
     } else if (quick && age < 1000 && (!team || (team.partyConfirmed && team.ally === p.owner))) {
       return;
@@ -325,6 +369,27 @@ class Pilot {
     if (this.pending?.received) {
       this.checkPass(team, state, f, own, now);
       if (this.lastPassAt === now) return wait('Pass confirmed');
+    } else if (
+      this.pending &&
+      mode.name === 'Beta2' &&
+      team?.partyConfirmed &&
+      team.turn?.key &&
+      team.turn.key === this.pending.turnKey &&
+      !team.movementOnly &&
+      !f.allyUncertain &&
+      state.ownershipVerified &&
+      f.networkAt > this.pending.packet &&
+      now - this.pending.at >= 180 &&
+      now - this.pending.at < 750 &&
+      own.length > this.pending.count &&
+      mass(own) >= this.pending.mass + this.pending.reward * 0.75 &&
+      !other.some((c) => c.serverId === this.pending.target)
+    ) {
+      // A confirmed catch can be passed back before the normal shot cooldown.
+      // Keep that cooldown for attacks so one catch can't start a blind chain.
+      this.returnReady = team.turn.key;
+      this.misses = 0;
+      this.pending = null;
     } else if (this.pending && now - this.pending.at >= 750) {
       const p = this.pending;
       if (now - p.at < 2200 && mass(own) < p.mass * 1.025) {
@@ -369,6 +434,17 @@ class Pilot {
       !nearby.some((o) => o.gap < o.r) &&
       (!f.bounds || edges(own[0], f.bounds) > own[0].radius * 1.6)
     ) {
+      if (
+        team.turn?.phase === 'catch' &&
+        (this.manualFeed?.key !== team.turn.key || now - this.manualFeed.at > 950)
+      )
+        this.manualFeed = {
+          key: team.turn.key,
+          at: now,
+          id: own[0].serverId,
+          before: mass(own),
+          sent: mass(team.pieces),
+        };
       this.gate.reset();
       return { action: 'move', reason: 'Receiving mass', aim: projectedAim({ x: 0, y: 0 }, f) };
     }
@@ -393,12 +469,24 @@ class Pilot {
       this.chase = null;
     }
     let goal = objective(own, other, f, r, this.target, now, now < this.recoverUntil, this.blocked);
-    if (openings && now >= this.recoverUntil && r.hunt && goal.reason !== 'Regrouping')
+    const stretched = goal.reason === 'Closing the gap';
+    if (
+      !stretched &&
+      openings &&
+      now >= this.recoverUntil &&
+      r.hunt &&
+      goal.reason !== 'Regrouping'
+    )
       goal = openings;
+    const earlyReturn =
+      team?.turn?.phase === 'return' &&
+      this.returnReady === team.turn.key &&
+      now - this.lastAttackAt >= 300;
     if (
       team &&
       !this.pending &&
-      now >= Math.max(this.passUntil, this.gate.until, this.recoverUntil)
+      now >= this.passUntil &&
+      (now >= Math.max(this.gate.until, this.recoverUntil) || earlyReturn)
     ) {
       const pass = handoff(team, state, f);
       if (pass) {
@@ -407,12 +495,14 @@ class Pilot {
           return pass;
         }
         const aim = { ...pass, action: 'move' };
+
         if (this.gate.key !== pass.key) this.gate.reset();
         if (f.networkAt <= this.lastNetwork) return aim;
         if (team.turn && team.partner.networkAt <= this.lastPeerPacket) return aim;
         this.lastNetwork = f.networkAt;
         this.lastPeerPacket = team.partner.networkAt || 0;
-        if (!this.gate.observe(pass, state.observedAt, pass.confirmations, now)) return aim;
+        if (!this.gate.observe(pass, state.observedAt, pass.confirmations, now, earlyReturn))
+          return aim;
         return { ...pass, action: 'split', reason: 'Passing mass' };
       }
     }
@@ -438,6 +528,8 @@ class Pilot {
       targetId: path.danger ? null : goal.targetId,
     };
     if (
+      stretched ||
+      holdingForPartner(team) ||
       ['Spacing', 'Rejoining', 'Regrouping', 'Meeting donor', 'Setting up pass'].includes(
         goal.reason,
       ) ||
@@ -491,7 +583,15 @@ class Pilot {
       reason: 'Splitting',
       key: plan.key,
       cooldown: r.cooldown + this.misses * 350,
-      outcome: { mass: mass(own), owner: target.ownerId },
+      outcome: {
+        mass: mass(own),
+        owner: target.ownerId,
+        target: target.serverId,
+        count: own.length,
+        turnKey: team?.turn?.key,
+        packet: f.networkAt,
+        reward: target.radius ** 2,
+      },
       serverId: target.serverId,
     };
   }

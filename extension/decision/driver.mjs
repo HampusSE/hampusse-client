@@ -61,12 +61,12 @@ class Driver {
     else this.pilot.suspend();
     this.status = 'Paused';
   }
-  async move(aim, frame) {
+  async move(aim, frame, verify) {
     if (![aim.x, aim.y].every(Number.isFinite)) return false;
     const x = Math.round(aim.x),
       y = Math.round(aim.y);
     if (x < 0 || y < 0 || x >= frame.width || y >= frame.height) return false;
-    return (await this.input.move(x, y)) !== false;
+    return (await this.input.move(x, y, verify)) !== false;
   }
   async tick() {
     if (!this.allowed()) {
@@ -92,7 +92,14 @@ class Driver {
       return;
     }
     const next = turn(this.heading, result, f);
-    if (!(await this.move(next.aim, f)) || epoch !== this.epoch) return;
+    const moved = await this.move(next.aim, f, result.action === 'split');
+    if (epoch !== this.epoch) return;
+    if (!moved) {
+      this.heading = null;
+      this.pilot.gate.reset();
+      this.status = 'Movement blocked';
+      return;
+    }
     this.heading = next;
     if (result.action !== 'split') return;
     this.checking = true;

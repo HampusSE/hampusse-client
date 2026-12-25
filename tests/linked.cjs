@@ -261,11 +261,25 @@ async function run() {
     console.log('Scout spectated, stayed manual and detached on navigation. F8 stopped teammate.');
     await scout.close();
     await delay(1000);
+    await p.evaluate(() => {
+      const alert = document.createElement('div');
+      alert.setAttribute('role', 'alert');
+      alert.textContent = 'Disconnected for inactivity';
+      document.body.append(alert);
+      window.sim.readyState = 3;
+    });
+    await bar
+      .locator('output')
+      .filter({ hasText: /game reported inactivity · last aim [0-9]+s before close/ })
+      .waitFor({ timeout: 4500 });
+    await p.mouse.move(55, 443);
+    assert.equal(await p.evaluate(() => manualMoves), 3);
+    console.log('Closed game connection reported inactivity and released steering.');
     await button(p, 'unlink').click();
     await button(p, 'link').waitFor();
     await p.locator('#hampusse-state-rings').waitFor({ state: 'detached' });
     await p.mouse.move(60, 443);
-    assert.equal(await p.evaluate(() => manualMoves), 3);
+    assert.equal(await p.evaluate(() => manualMoves), 4);
     await bar.locator('nav button').nth(1).click();
     for (let i = 0; i < 30 && !(await players[1].evaluate(() => !document.hidden)); i++)
       await delay(60);

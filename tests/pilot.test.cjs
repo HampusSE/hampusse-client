@@ -253,3 +253,45 @@ test('breaks off a long pursuit that is not closing the gap', () => {
   }
   assert.equal(s.step().reason, 'Exploring');
 });
+
+test('a stretched group resumes movement after launch recovery without re-splitting', () => {
+  const s = scene();
+  s.step();
+  s.cells.push(player(3, -610, 0, 60, true));
+  s.frame.count = 2;
+  assert.equal(s.step().reason, 'Regrouping');
+  for (let i = 0; i < 6; i++) {
+    const move = s.step(550);
+    assert.equal(move.action, 'move');
+    assert.equal(move.reason, 'Closing the gap');
+    assert(move.aim.x > 500);
+  }
+});
+
+test('missing movement confirmation cancels a split and requires another read', async () => {
+  const s = scene();
+  const inputs = [];
+  const driver = new Driver(
+    {
+      async move(x, y, verify) {
+        inputs.push(verify);
+        return !verify;
+      },
+      async read() {
+        throw Error('must not try to split');
+      },
+      async space() {
+        throw Error('no key expected');
+      },
+    },
+    { store: { read: () => s.state }, radarSnapshot: s.frame, allies: [] },
+    () => true,
+    () => {},
+  );
+  for (let i = 0; i < 4; i++) {
+    s.frame.observedAt = s.state.observedAt = s.frame.networkAt = Date.now() - 120 + i * 30;
+    await driver.tick();
+    if (i === 2) assert.equal(driver.status, 'Movement blocked');
+  }
+  assert.deepEqual(inputs, [false, true, false]);
+});

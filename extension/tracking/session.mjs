@@ -21,6 +21,8 @@ export class Session {
   constructor(tabId) {
     this.target = { tabId };
     this.moveEpoch = 0;
+    this.moveId = 0;
+    this.missedMoves = 0;
     this.closed = false;
     this.attached = false;
     this.command = async (method, params = {}) => {
@@ -128,16 +130,29 @@ export class Session {
       await this.command('Runtime.releaseObjectGroup', { objectGroup: 'party' }).catch(() => {});
     }
   }
-  async move(x, y) {
-    const epoch = this.moveEpoch;
+  async move(x, y, verify = false) {
+    const epoch = this.moveEpoch,
+      id = ++this.moveId;
     const allowed = await chrome.tabs.sendMessage(
       this.target.tabId,
-      { type: 'aim', x, y },
+      { type: 'aim', x, y, id },
       { frameId: 0 },
     );
     if (!allowed || epoch !== this.moveEpoch || this.closed) return false;
+    if (allowed.previous) this.lastMoveAt = allowed.previous;
+    this.missedMoves = allowed.previous === 0 ? this.missedMoves + 1 : 0;
     await this.command('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
-    return true;
+    if (verify || this.missedMoves >= 3) {
+      const received = await chrome.tabs.sendMessage(
+        this.target.tabId,
+        { type: 'checkAim', id },
+        { frameId: 0 },
+      );
+      if (!received) return false;
+      this.lastMoveAt = Date.now();
+      this.missedMoves = 0;
+    }
+    return epoch === this.moveEpoch && !this.closed;
   }
   async respawn(letter) {
     if (!/^[A-Z]$/.test(letter)) return;

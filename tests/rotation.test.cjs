@@ -55,6 +55,7 @@ function match() {
     }
     const pairs = players.map((p, i) => pairing(p, players[1 - i], now));
     return players.map((p, i) => {
+      if (!p.auto) return { action: 'manual' };
       const team = pairs[i];
       const move = p.driver.pilot.update(p.state, p.f, [2 - i], now, team);
       return { ...move, phase: team?.turn?.phase, commit: () => p.driver.pilot.sent(move, now) };
@@ -166,4 +167,222 @@ test('the opening expires, never reverses into a tiny P1, and respects manual co
   players[1].auto = false;
   one.radius = 100;
   assert.equal(step()[0].phase, undefined);
+});
+
+function attackLane() {
+  const g = match();
+  for (const p of g.players) p.f.mass = 15000;
+  g.scene.push(g.piece(42, 8, -220, 69));
+  return g;
+}
+
+test('a teammate behind the carrier makes an otherwise too large target playable', () => {
+  const { step, one, two } = attackLane();
+  step();
+  const [hold, aim] = step();
+  assert.equal(hold.reason, 'Receiving mass');
+  assert.equal(aim.phase, 'boost');
+  assert.equal(aim.action, 'move');
+  const pass = step()[1];
+  assert.equal(pass.action, 'split');
+  assert.equal(pass.outcome.owner, 1);
+  pass.commit();
+  one.radius = 125;
+  two.radius = 74;
+  const [waiting, donor] = step(120);
+  assert.equal(waiting.action, 'move');
+  assert.equal(donor.reason, 'Pass confirmed');
+  assert.equal(step()[0].reason, 'Lining up');
+  const [attack, support] = step();
+  assert.equal(attack.action, 'split');
+  assert.equal(attack.serverId, 42);
+  assert.equal(attack.outcome.owner, 8);
+  assert.equal(support.action, 'move');
+});
+
+test('wrong angle, moving opponent, edge, crossing cell or virus cancels the setup', () => {
+  for (const change of [
+    (g) => (g.scene[2].y = 150),
+    (g) => (g.scene[2].vx = 1200),
+    (g) => (g.scene[2].protected = true),
+    (g) => (g.scene[2].radius = 81),
+    (g) => (g.players[0].f.bounds = { minX: -270, minY: -900, maxX: 900, maxY: 900 }),
+    (g) => g.scene.push({ ...g.piece(50, 9, 92, 80, 900), vy: -5700 }),
+    (g) => g.players[1].f.obstacles.push({ x: 110, y: 10, radius: 40 }),
+    (g) => (g.players[0].f.ping = 220),
+    (g) => (g.players[1].f.partyHash = 'other'),
+  ]) {
+    const g = attackLane();
+    g.step();
+    assert.equal(g.step()[1].phase, 'boost');
+    change(g);
+    for (let i = 0; i < 5; i++)
+      assert(!g.step().some((m) => m.pass && m.action === 'split'), String(change));
+  }
+});
+
+test('an estimated payout is never enough to take the shot', () => {
+  const { step, two } = attackLane();
+  step();
+  step();
+  step()[1].commit();
+  two.radius = 74;
+  for (let i = 0; i < 24; i++) assert(!step().some((m) => m.action === 'split'));
+});
+
+test('P2 holds for a manual feed, then attacks away from the remaining pieces', () => {
+  const { players, scene, piece, one, step, two } = match();
+  players[0].auto = false;
+  one.radius = 70;
+  scene.push({ ...piece(11, 1, 80, 70), vx: 330 });
+  step();
+  const [manual, hold] = step();
+  assert.equal(manual.action, 'manual');
+  assert.equal(hold.phase, 'catch');
+  assert.equal(hold.reason, 'Receiving mass');
+  assert.deepEqual(hold.aim, { x: 600, y: 300 });
+  scene[2].vx = -350;
+  assert.notEqual(step()[1].reason, 'Receiving mass');
+  scene[2].vx = 330;
+  scene.push(piece(42, 8, 325, 200));
+  assert.equal(step()[1].reason, 'Escaping');
+  scene.splice(2, 2, piece(12, 1, 0, 50, 80), piece(43, 9, 420, 65));
+  two.radius = 126;
+  assert.equal(step()[1].phase, 'play');
+  const shot = step()[1];
+  assert.equal(shot.action, 'split');
+  assert.equal(shot.serverId, 43);
+  assert.equal(players[0].driver.pilot.context, null);
+});
+
+test('only a verified gain can shorten the return pass delay', () => {
+  for (const caught of [true, false]) {
+    const { players, scene, step, piece, one, two } = match();
+    one.radius = 70;
+    players[0].auto = false;
+    two.radius = 96;
+    scene.push(piece(11, 1, 0, 40, 80), piece(42, 9, 405, 56), {
+      ...piece(12, 1, 80, 43),
+      vx: 330,
+    });
+    step();
+    assert.equal(step()[1].reason, 'Receiving mass');
+    scene.pop();
+    two.radius = 105;
+    step();
+    const shot = step()[1];
+    assert.equal(shot.action, 'split');
+    shot.commit();
+    one.radius = 95;
+    two.radius = 74;
+    scene.splice(2, 2, piece(21, 2, 210, caught ? 92 : 74, 60));
+    assert.equal(step(190)[1].action, 'move');
+    assert.equal(step(115)[1].action, 'move');
+    const pass = step()[1];
+    assert.equal(pass.action, caught ? 'split' : 'move');
+    if (caught) {
+      assert.equal(pass.phase, 'return');
+      assert.equal(pass.outcome.owner, 1);
+    }
+  }
+});
+
+test('at the cap the leading cell keeps driving when the stretched tail is clear', () => {
+  const { players, scene, one, two, step, piece } = match();
+  players[0].auto = false;
+  players[1].f.limit = 16;
+  players[0].f.limit = 16;
+  one.x = -650;
+  two.x = 0;
+  for (let i = 1; i < 16; i++) scene.push(piece(20 + i, 2, -i * 35, 12));
+  scene.push(piece(42, 9, 180, 51));
+  step();
+  const move = step()[1];
+  assert.equal(move.action, 'move');
+  assert.equal(move.reason, 'Driving forward');
+  assert(move.aim.x > 600);
+  scene.push(piece(43, 10, -420, 80, 60));
+  assert.equal(step()[1].reason, 'Escaping');
+});
+
+test('quiet P2 feeds a grown P1, switching to support as soon as P1 splits', () => {
+  for (const manual of [true, false]) {
+    const { players, scene, piece, one, two, step } = match();
+    players[0].auto = !manual;
+    players[0].f.mass = 50000;
+    one.radius = 230;
+    two.x = 350;
+    step(11500);
+    assert.equal(step()[1].phase, 'supply');
+    const pass = step()[1];
+    assert.equal(pass.action, 'split');
+    pass.commit();
+    two.radius = 74;
+    one.radius = 242;
+    assert.equal(step(125)[1].reason, 'Pass confirmed');
+    assert.equal(step(225)[1].phase, 'follow');
+    scene.push(piece(14, 1, -50, 160));
+    one.radius = 165;
+    for (let i = 0; i < 30; i++) {
+      const p2 = step()[1];
+      assert.equal(p2.reason, 'Ready to catch');
+      assert.equal(p2.action, 'move');
+    }
+    scene.pop();
+    one.radius = 230;
+    assert.equal(step()[1].phase, 'supply');
+    if (!manual) step(510);
+    assert.equal(step()[1].action, 'split');
+  }
+});
+
+test('a manual split is a request to hold, even if a small opponent appears', () => {
+  const { players, scene, piece, step } = match();
+  players[0].auto = false;
+  scene.push(piece(11, 1, -30, 65), piece(42, 8, 388, 50));
+  step();
+  for (let i = 0; i < 6; i++) assert.equal(step()[1].reason, 'Ready to catch');
+});
+
+test('an enemy split interrupts an opening feed and only the player facing it commits', () => {
+  const { scene, piece, step } = match();
+  scene.push(piece(40, 8, -180, 90));
+  step();
+  step();
+  scene[2].radius = 45;
+  scene.push(piece(41, 8, -210, 45), piece(42, 8, -161, 45), piece(43, 8, -172, 45));
+  step();
+  const [aim, hold] = step();
+  assert.equal(aim.reason, 'Countering');
+  assert.equal(hold.action, 'move');
+  const [shot, support] = step();
+  assert.equal(shot.action, 'split');
+  assert.equal(shot.outcome.owner, 8);
+  assert(!support.pass);
+  assert.equal(support.action, 'move');
+});
+
+test('a sustained opening chains five measured catches and stops with a reserve', () => {
+  const { players, one, two, step } = match();
+  for (const p of players) p.f.matrix = [0.25, 0, 0, 0.25, 600, 300];
+  one.radius = 400;
+  two.radius = 400;
+  two.x = 900;
+  step();
+  for (let n = 0; n < 5; n++) {
+    const [host, aim] = step(n === 0 ? 50 : 250);
+    assert.equal(host.action, 'move');
+    assert.equal(aim.phase, n === 0 ? 'opening' : 'follow');
+    assert.equal(aim.action, 'move');
+    const pass = step()[1];
+    assert.equal(pass.action, 'split');
+    assert.equal(pass.outcome.turn.sequence, n);
+    pass.commit();
+    two.radius /= Math.SQRT2;
+    one.radius = Math.hypot(one.radius, two.radius);
+    two.x = one.radius + two.radius * 1.3;
+    assert.equal(step(125)[1].reason, 'Pass confirmed');
+  }
+  assert(Math.abs(two.radius ** 2 / 400 ** 2 - 1 / 32) < 0.0001);
+  for (let n = 0; n < 15; n++) assert.equal(step(100)[1].action, 'move');
 });
