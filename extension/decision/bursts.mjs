@@ -15,17 +15,36 @@ class SplitReads {
     this.last = stamp;
     const groups = new Map();
     for (const c of cells) {
+      if (!c.isPlayer || !c.ownerId || !c.serverId || c.protected) continue;
       if (!groups.has(c.ownerId)) groups.set(c.ownerId, new Map());
       groups.get(c.ownerId).set(c.serverId, c);
     }
     for (const [owner, group] of groups) {
       const old = this.previous.get(owner);
-      if (!old || group.size <= old.size) continue;
+      if (!old) continue;
+      // A catch on the far end of a chain can hide a split in the piece count.
+      // Expire each wave separately so a second split doesn't refresh the first.
+      const prior = this.events.get(owner);
+      if (prior) {
+        for (const [id, until] of prior.expires) {
+          const seen = group.get(id);
+          if (!seen || until < stamp || seen.radius > old.get(id).radius * 1.25) {
+            prior.pieces.delete(id);
+            prior.expires.delete(id);
+          }
+        }
+        if (!prior.pieces.size) this.events.delete(owner);
+      }
       const parents = [];
       const children = [];
       for (const p of old.values()) {
         const next = group.get(p.serverId);
-        if (next && next.radius < p.radius * 0.83) parents.push(p);
+        if (
+          next &&
+          next.radius < p.radius * 0.83 &&
+          Math.hypot(next.x - p.x, next.y - p.y) < p.radius * 2.4
+        )
+          parents.push(p);
       }
       if (!parents.length || parents.length * group.size > 75000) continue;
       for (const t of group.values()) if (!old.has(t.serverId)) children.push(t);
@@ -51,7 +70,11 @@ class SplitReads {
         if (parts.length < 2 || fraction < 0.68 || fraction > 1.32) continue;
         for (const t of parts) pieces.add(t.serverId);
       }
-      if (pieces.size) this.events.set(owner, { pieces, until: stamp + 420 });
+      if (pieces.size) {
+        const expires = prior?.expires ?? new Map();
+        for (const id of pieces) expires.set(id, stamp + 420);
+        this.events.set(owner, { pieces: new Set(expires.keys()), expires, until: stamp + 420 });
+      }
     }
     for (const [id, event] of this.events)
       if (event.until < stamp || !groups.has(id)) this.events.delete(id);

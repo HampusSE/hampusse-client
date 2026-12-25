@@ -3,7 +3,7 @@ const fixture = `<!DOCTYPE html>
 <div id="main" class="playing"><input id="name-box"><button id="btn-play">Play</button><button id="btn-spec">Spectate</button>
 <table><tbody id="servers-body-eu"><tr id="s_Beta2"><td>Beta2, Rush Split (128x)</td></tr></tbody></table>
 </div>
-<input id="chat-input"><button id="kRespawn" aria-label="Respawn keybind: T">T</button>
+<div id="chat-container"><table class="chat-table"><tbody></tbody></table></div><button id="kEject">W</button><input id="chat-input"><button id="kRespawn" aria-label="Respawn keybind: T">T</button>
 
 <div id="popup-party" hidden><span id="popup-party-text">Invite</span><button id="btn-accept">Accept</button></div>
 <div id="party-panel"></div>
@@ -69,12 +69,48 @@ mF.setupGame=function(){
   const own={id:3,owner:500,x:10,y:13,r:100};
   const prey={id:7,owner:77,x:163,y:13,r:38};
   const players=[own,prey];
-  window.presses=[];
+  window.presses=[];window.times=[];
+  window.feeds=[];window.releases=0;
+  function feedSize(n){
+    players[0].r=100+70*n;
+    players[1].r=2740-4*n;
+  }
+  window.prepareFeed=()=>{
+    window.preparePass();
+    window.rapid=false;window.prime=true;
+    players[1].x=3040;
+    feedSize(0);
+    ui('pMass').querySelector('span').textContent=player===500?'4 000':'3 000 000';
+    ui('pCells').querySelector('span').textContent='1/128';
+  };
+  channel.addEventListener('message',e=>{if(window.prime && e.data?.feed)feedSize(e.data.feed)});
+  addEventListener('keyup', e=>{if(e.code==='KeyW')window.releases++});
   let aim=null, step=0;window.moves=0;window.manualMoves=0;
   addEventListener("mousemove",e=>{window.moves++;if(e.clientY===443 && e.clientX<=60)window.manualMoves++;aim=[e.clientX,e.clientY]});
   addEventListener("keydown",e=>{
+    if(e.code==='KeyW'){
+      feeds.push(aim);
+      if(window.prime && player===501){
+        feedSize(feeds.length);
+        channel.postMessage({feed:feeds.length});
+      }
+    }
+    if(e.code==='KeyR'&&window.nativePass){
+      window.nativeKeys.push([e.code,e.keyCode,aim]);
+      if(player===501){
+        for(let i=0;i<3;i++){catchOpening();channel.postMessage('opening');}
+      }
+    }
     if(e.code!=="Space")return;
-    presses.push(aim);
+    presses.push(aim);times.push(performance.now());
+    if(window.relay){
+      if(player===500){
+        relayStep(presses.length);
+        channel.postMessage({relay:presses.length});
+      }
+      return;
+    }
+    if(window.prime)return;
     if(window.rapid){
       if(player===501){
         burstStep(presses.length);
@@ -119,13 +155,84 @@ mF.setupGame=function(){
   };
   window.prepareOpening=()=>{
     window.four=false;
-    window.opening=true;
+    window.opening=true;window.times=[];
     window.preparePass();
     players[0].r=100;
     players[1].r=105;
     ui('pMass').querySelector('span').textContent=player===500?'4 000':'4 410';
   };
+  window.finishOpening=()=>{
+    players.pop();
+    w[16+31*8+6]=0;
+    if(player===501)ui('pCells').querySelector('span').textContent='0/384';
+    window.diedAt=performance.now();
+  };
+  function respawnMate(){
+    players.push({id:31,owner:501,x:260,y:13,r:105});
+    ui('pCells').querySelector('span').textContent='1/384';
+  }
+  channel.addEventListener('message',e=>{if(e.data==='respawn')respawnMate()});
+  addEventListener('keydown',e=>{
+    if(e.code==='KeyT'&&player===501&&window.opening&&players.length===1){
+      window.respawnDelay=performance.now()-window.diedAt;
+      respawnMate();
+      channel.postMessage('respawn');
+    }
+  });
+  window.prepareNative=()=>{
+    window.prepareOpening();
+    window.nativeKeys=[];
+    window.nativePass=true;
+    for(const [id,key] of [['kSplit','SPACE'],['kDoubleSplit','Unbound'],['kTripleSplit','R'],['kQuadSplit','Unbound']]){
+      const button=document.createElement('button');
+      button.id=id;
+      button.setAttribute('aria-label',id+' keybind: '+key);
+      document.body.append(button);
+    }
+    // A fading render-only sprite and unrelated cells outside the lane.
+    window.crowd=true;
+    for(let i=0;i<298;i++)players.push({id:100+i,owner:1100+i,x:1300+i*2,y:350,r:30});
+  };
+  addEventListener('keyup',e=>{if(e.code==='KeyR'&&window.nativePass)window.nativeKeys.push(['up',e.keyCode])});
+  window.prepareNativeAttack=()=>{
+    window.preparePass();
+    window.crowd=true;
+    window.opening=false;
+    window.nativeKeys=[];
+    players[0].r=players[1].r=80;
+    players[0].x=180;
+    players[1].x=10;
+    players.push({id:42,owner:88,x:486,y:13,r:20});
+  };
+  window.prepareRelay=()=>{
+    window.crowd=window.nativePass=false;
+    for(const id of ['kSplit','kDoubleSplit','kTripleSplit','kQuadSplit'])ui(id)?.remove();
+    window.opening=false;
+    window.relay=true;
+    window.preparePass();
+    window.times=[];
+    players[0].r=players[1].r=85;
+    players[0].x=190;players[1].x=10;
+    players.push({id:42,owner:88,x:449,y:13,r:30});
+  };
+  function relayStep(n){
+    if(n===1){
+      players[0].r=60;
+      players.push({id:4,owner:500,x:346,y:13,r:60});
+    }
+    if(n===2){
+      w[16+42*8+6]=0;
+      players.splice(2,1);
+      players[0].r=players[2].r=42;
+      players[0].x=130;
+      players[2].x=144;
+      players.push({id:5,owner:500,x:153,y:23,r:42},{id:6,owner:500,x:157,y:53,r:52});
+    }
+    ui('pCells').querySelector('span').textContent=players.filter(p=>p.owner===player).length+'/384';
+  }
+  channel.addEventListener('message',e=>{if(window.relay && e.data?.relay)relayStep(e.data.relay)});
   window.prepareBurst=()=>{
+    window.relay=false;
     window.opening=false;
     window.rapid=true;
     window.preparePass();
@@ -147,10 +254,9 @@ mF.setupGame=function(){
   }
   channel.addEventListener('message',e=>{if(window.rapid && e.data?.wave)burstStep(e.data.wave)});
   function catchOpening(){
-    const first=players[0].r===100;
-    players[0].r=first?126:137;
-    players[1].r=first?74:52;
-    ui('pMass').querySelector('span').textContent=player===500?'6 500':'2 100';
+    players[1].r=Math.round(players[1].r/Math.SQRT2);
+    players[0].r=Math.round(Math.hypot(players[0].r,players[1].r));
+    ui('pMass').querySelector('span').textContent=String(Math.round(players[player-500].r**2*0.4));
   }
   channel.addEventListener('message',e=>{if(window.opening&&e.data==='opening')catchOpening()});
   function finishPass(){
@@ -169,6 +275,7 @@ mF.setupGame=function(){
       return {uid:300+id,x,y,scale:{x:1,y:1},visible:true,renderable:true,worldAlpha:1,
         children:[{label:'Sprite',width:2*r,height:2*r}]};
     });
+    if(window.crowd)layer.children.push({...layer.children[2],uid:9990,x:2510});
     socket.dispatchEvent(new MessageEvent('message',{data}));
   };
   update();setInterval(update,50);

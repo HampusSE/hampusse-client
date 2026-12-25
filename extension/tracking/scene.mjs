@@ -313,6 +313,21 @@ export function openScene(
     clearInterval(guard);
     tracker.stop();
   }
+  function splitKeys() {
+    // Read the same controls the player edits. Never guess a multi-split key.
+    const keys = {};
+    for (const [waves, id] of ['kSplit', 'kDoubleSplit', 'kTripleSplit', 'kQuadSplit'].entries()) {
+      const button = document.getElementById(id);
+      if (!button) continue;
+      const label = button.getAttribute('aria-label') || button.title || button.textContent;
+      const key = label
+        ?.trim()
+        .toUpperCase()
+        .match(/(?:^|:\s*)([A-Z0-9]|SPACE)$/)?.[1];
+      keys[waves + 1] = key || null;
+    }
+    return keys;
+  }
   function editing() {
     const el = document.activeElement;
     return !!(
@@ -341,8 +356,12 @@ export function openScene(
       }
       if (!tracker.status().enabled || socket?.readyState !== 1 || !surface.isConnected)
         return null;
+      const binding = document.querySelector('#kEject, #kEjectMass, #kFeed');
+      const key = binding?.getAttribute('aria-label') || binding?.title || binding?.textContent;
       return {
         ...state,
+        splitKeys: splitKeys(),
+        feedBlocked: !!binding && !/(?:^|:\s*)W$/i.test(key?.trim()),
         hasMemory: !!memory,
         editing: editing(),
         hidden: document.hidden,

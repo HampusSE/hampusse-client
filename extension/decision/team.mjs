@@ -1,3 +1,4 @@
+import { clearRead } from './target.mjs';
 import { rotation } from './rotation.mjs';
 import { readMode } from './mode.mjs';
 
@@ -43,7 +44,7 @@ function pairing(a, b, now = Date.now()) {
   const ally = peer.state.selfOwnerId;
   const joined = (session, leader, member) =>
     session?.confirmed &&
-    session.accepted &&
+    (session.accepted || session.roster) &&
     session.lobby === local.f.lobby &&
     session.hostId === leader &&
     session.mateId === member;
@@ -88,7 +89,28 @@ function pairing(a, b, now = Date.now()) {
     teammate: !!(dedicated && mate === a),
     turn,
     consolidate,
+    localAttack: !!(
+      turn?.run &&
+      !support &&
+      clearRead(local.state, local.f) &&
+      clearRead(peer.state, peer.f)
+    ),
     movementOnly: !local.state.ownershipVerified || !peer.state.ownershipVerified,
+    // A fading unrelated sprite needn't disable a verified two-player pass.
+    // Both visible clients still have to identify every donor and receiver.
+    passOnly: !!(
+      partyConfirmed &&
+      turn?.rapid &&
+      support &&
+      [local, peer].every(
+        (v) =>
+          v.state.selfVerified &&
+          !v.f.background &&
+          !v.f.hidden &&
+          v.f.ownershipSource === 'wasm-correlated-v1',
+      ) &&
+      (!local.state.ownershipVerified || !peer.state.ownershipVerified)
+    ),
     partner: {
       cells: peer.state.cells,
       count: peer.f.count,
@@ -115,6 +137,7 @@ function pairing(a, b, now = Date.now()) {
     support,
     otherAuto: b.auto,
     local: local.lead,
+    own: local.own,
     // Only the player better placed to take a particular piece should commit.
     reserved: new Set(
       peer.state.cells
@@ -140,14 +163,33 @@ export function holdingForPartner(team) {
   if (!turn) return false;
   return (
     turn.phase === 'waiting' ||
-    (turn.counter && team.support) ||
+    ((turn.counter || turn.run) && team.support) ||
     (!team.support && ['anchor', 'catch', 'combine', 'return'].includes(turn.phase))
   );
 }
 
 function formation(team, goal, others) {
-  if (!team || (goal.reason === 'Regrouping' && !team.teammate)) return goal;
-  const { local: p, lead: q } = team;
+  if (!team || (goal.reason === 'Regrouping' && !team.teammate && !team.turn?.relay)) return goal;
+  let q = team.lead;
+  let p = team.local;
+  const catching =
+    team.teammate &&
+    team.partyConfirmed &&
+    team.pieces.length >= 2 &&
+    !team.support &&
+    team.turn?.phase !== 'play';
+  if (catching) {
+    // Catch at the closest edge, not the centre of the biggest piece.
+    const gap = (c) => Math.hypot(c.x - p.x, c.y - p.y) - c.radius;
+    q = team.pieces.reduce((a, b) => (gap(a) < gap(b) ? a : b));
+  }
+  // A front piece can already be in the catch. Bring the trailing pieces
+  // into range before braking, even when the front is the largest.
+  if (team.support && team.turn?.rapid && team.own?.length > 1) {
+    const gapToLane = (c) => Math.hypot(q.x - c.x, q.y - c.y) - q.radius - 2 * c.radius;
+    const tail = team.own.reduce((a, b) => (gapToLane(a) > gapToLane(b) ? a : b));
+    if (gapToLane(tail) > 0) p = tail;
+  }
   const x = q.x - p.x,
     y = q.y - p.y,
     d = Math.hypot(x, y),
@@ -156,20 +198,33 @@ function formation(team, goal, others) {
     const len = Math.hypot(x, y) || 1;
     return { x: x / len, y: y / len };
   };
-  if (team.turn?.rapid && !team.support) return goal;
-  if (team.teammate && team.turn?.phase !== 'play') {
-    const receiving = team.pieces.length > 1;
-    const spacing = gap * (receiving ? 1.12 : 1.04);
+  if (team.turn?.run && team.support) {
+    const delta = Math.max(0, Math.min(1, (d - gap * 1.15) / gap));
+    const dir = toward(x, y);
+    return { reason: 'Covering return', direction: { x: dir.x * delta, y: dir.y * delta } };
+  }
+  if (team.turn?.rapid && !team.support && !team.turn.relay) return goal;
+  if ((team.teammate || team.turn?.relay) && team.turn?.phase !== 'play') {
+    const receiving = !team.support || team.pieces.length > 1;
+    const spacing = catching ? q.radius + p.radius * 0.62 : gap * (receiving ? 1.12 : 1.04);
     // Brake at split range. A blocked feed should never become a body collision.
-    const delta = Math.min(1, Math.max(-1, (d - spacing) / (gap * 0.42)));
+    const delta = catching
+      ? Math.min(1, Math.max(0, (d - spacing) / Math.max(1, p.radius * 0.6)))
+      : Math.min(1, Math.max(-1, (d - spacing) / (gap * 0.42)));
     const lead = Math.min(
       0.18,
       Math.max(0, d - spacing) / Math.max(1, Math.hypot(q.vx || 0, q.vy || 0)),
     );
     const dir = toward(x + (q.vx || 0) * lead, y + (q.vy || 0) * lead);
     const reason =
-      d > gap * 1.65 ? 'Returning to P1' : receiving ? 'Ready to catch' : 'Holding for pass';
-    return { reason, direction: { x: dir.x * delta, y: dir.y * delta } };
+      d > gap * 1.65
+        ? team.turn?.relay
+          ? 'Closing for relay'
+          : 'Returning to P1'
+        : receiving
+          ? 'Ready to catch'
+          : 'Holding for pass';
+    return { reason, catching, direction: { x: dir.x * delta, y: dir.y * delta } };
   }
   if (team.turn?.phase === 'anchor' && !team.support) {
     // Stay one short split away, out of the way of the lead cell.
@@ -275,11 +330,44 @@ function squad(client, clients, now = Date.now()) {
       }
     }
   }
+  // During a mass split the HUD can jump from 1 to 128 before the render
+  // count catches up. Keep steering towards the host we can still see.
+  const host = clients.find((p) => p.index === 0);
+  if (
+    !mates.length &&
+    client.teammate &&
+    host &&
+    host !== client &&
+    steeringGrace(client, host, now) &&
+    host.tracker.radarSnapshot.count >= 2
+  ) {
+    const ally = client.lastAllies.get(host.id).owner;
+    const local = live(client, now);
+    const pieces = local?.state.cells.filter((c) => c.ownerId === ally);
+    if (pieces?.length >= 2) {
+      allies.add(ally);
+      uncertain = true;
+      mates.push({
+        ally,
+        teammate: true,
+        movementOnly: true,
+        partyConfirmed: true,
+        local: local.lead,
+        pieces,
+        lead: largest(pieces),
+        support: false,
+        reserved: new Set(),
+        turn: { phase: 'anchor' },
+      });
+    }
+  }
   const team = mates[0] || null;
   if (team) {
     for (const m of mates.slice(1)) {
       team.partner = null;
       team.teammate = false;
+      team.passOnly = false;
+      team.localAttack = false;
       team.turn = null;
       team.consolidate = false;
       team.movementOnly ||= m.movementOnly;

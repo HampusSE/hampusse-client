@@ -42,8 +42,28 @@ class RadarStore {
         continue;
       const verified = Number.isInteger(c.serverId) && c.serverId > 0 && c.serverId < 65536;
       const key = verified ? 'server:' + c.serverId : 'render:' + id + ':' + c.id;
+      const prior = source.history.get(key);
+      const dt = prior ? (snapshot.observedAt - prior.at) / 1000 : 0;
+      let motion;
+      if (
+        verified &&
+        prior &&
+        c.ownerId &&
+        c.ownerId === prior.ownerId &&
+        !c.isVirus &&
+        dt >= 0.008 &&
+        dt <= 0.18 &&
+        c.radius > prior.radius * 0.8 &&
+        c.radius < prior.radius * 1.25
+      ) {
+        const vx = (c.x - prior.x) / dt,
+          vy = (c.y - prior.y) / dt;
+        if (Math.hypot(vx, vy) > c.radius * 0.4 && Math.hypot(vx, vy) < c.radius * 24)
+          motion = { vx, vy };
+      }
       live.add(key);
       source.history.set(key, {
+        ...(motion && { motion }),
         key,
         x: c.x,
         y: c.y,
@@ -119,6 +139,7 @@ class RadarStore {
         merged.set(key, {
           ...c,
           current,
+          motion: current ? c.motion : undefined,
           age,
           alpha: current ? 1 : Math.max(0, 1 - age / 3000),
           relation:

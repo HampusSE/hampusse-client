@@ -8,7 +8,8 @@
   <body>
     <header>
       <div class="identity">
-        <img width="24" height="24" src="icon32.png" alt="" />HampusSE <b>Client</b>
+        <img width="24" height="24" src="icon32.png" alt="" />HampusSE <b>Client</b
+        ><small id="build"></small>
       </div>
       <div class="hero">
         <h1>Gota.io</h1>
@@ -18,9 +19,9 @@
       </div>
     </header>
     <main>
-      <h2>In game</h2>
+      <h2>Game settings</h2>
       <section>
-        <label>Menu &amp; chat theme <input id="theme" type="checkbox" role="switch" /></label>
+        <label>Menu &amp; chat <input id="theme" type="checkbox" role="switch" /></label>
         <label>Custom HUD <input id="hud" type="checkbox" role="switch" /></label>
         <div id="layouts" aria-label="HUD layout">
           <button data-preset="Competitive">Competitive</button
@@ -29,14 +30,13 @@
         </div>
         <label>Block game ads <input id="ads" type="checkbox" role="switch" /></label>
       </section>
-      <p id="note" role="status">Use Layout in a match to move or resize widgets.</p>
+      <p id="note" role="status">Choose Layout in a match to move or resize widgets.</p>
       <h2>Windows companion <small id="state">Optional</small></h2>
       <section class="desktop">
-        <p>
-          Connect, then choose <b>Link game</b> in Gota.io. Your browser attaches its debugger for cell
-          rings, shared radar and Auto. F2 toggles Auto. F8 stops all players. Use only where
-          allowed.
-        </p>
+        <p id="steps"></p>
+        <div class="shortcuts">
+          <span><kbd>F2</kbd> Toggle Auto</span><span><kbd>F8</kbd> Stop all</span>
+        </div>
         <div class="actions">
           <button type="button" id="connect">Connect</button>
           <a

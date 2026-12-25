@@ -188,3 +188,19 @@ test('private invite is initiated once by P1 and confirmed by both native panels
   mate.info.inParty = false;
   assert.equal(await tick(), 'Party ended');
 });
+
+test('mutual roster evidence identifies an already joined pair and expires on removal', async () => {
+  const { host, mate, tick, actions } = pair();
+  host.info.inParty = mate.info.inParty = true;
+  host.info.members = [mate.info.id];
+  mate.info.members = [host.info.id];
+  assert.equal(await tick(), 'In party');
+  assert.equal(mate.setup.party.hostId, host.info.id);
+  assert.equal(mate.setup.party.mateId, mate.info.id);
+  assert.equal(mate.setup.party.lobby, 'EU2');
+  assert.equal(mate.setup.party.roster, true);
+  assert.equal(actions.length, 0);
+  host.info.members = [];
+  assert.equal(await tick(), 'Party ended');
+  assert.equal(mate.setup.party.confirmed, false);
+});

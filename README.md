@@ -1,26 +1,28 @@
 # HampusSE Client
 
-I started this because I wanted to move the minimap in Gota.io. Now I can see what’s happening in my other windows too.
+I wanted to move the minimap in Gota.io. That turned into a custom HUD and a way to keep an eye on two games at once.
 
-**[Download for Chrome and Brave](https://github.com/HampusSE/hampusse-client/releases/download/v0.2.6/HampusSE-Chrome.zip)** · [HUD demo](docs/demo.mp4) (simulated)
+**[Download for Chrome and Brave](https://github.com/HampusSE/hampusse-client/releases/latest/download/HampusSE-Chrome.zip)** · [Windows companion](https://github.com/HampusSE/hampusse-client/releases/latest/download/HampusSE-Companion-Setup.exe) · [What's new](https://github.com/HampusSE/hampusse-client/releases/latest)
 
-## Install
+![Editing the HUD and checking recent plays with two linked windows in a simulated match](docs/hud.gif)
+
+## Set up the HUD
 
 1. Extract the ZIP somewhere you’ll keep it.
-2. Open `chrome://extensions` or `brave://extensions` and turn on **Developer mode**.
-3. Click **Load unpacked** and pick the folder with `manifest.json` in it.
-4. Reload [Gota.io](https://play.gota.io/) and click **Layout** to move or resize the HUD.
+2. Open `chrome://extensions` or `brave://extensions` and enable **Developer mode**.
+3. Choose **Load unpacked** and select the folder containing `manifest.json`.
+4. Reload [Gota.io](https://play.gota.io/). Click **Layout** to move or resize a widget, then **Done**.
 
-The unlisted Chrome Web Store version is awaiting review. You can install the ZIP now.
+Updating? Replace the files in the same folder, click **Reload** on the extension and refresh your game tabs.
 
 ## Play across windows
 
-The [Windows companion](https://github.com/HampusSE/hampusse-client/releases/download/v0.2.6/HampusSE-Companion-Setup.exe) adds cell rings, shared radar, party setup and Auto. The installer is unsigned. You can also [build it yourself](docs/build.md).
+The optional [Windows companion](https://github.com/HampusSE/hampusse-client/releases/latest/download/HampusSE-Companion-Setup.exe) adds cell rings, shared radar, party setup and Auto. The installer is unsigned. You can [build it yourself](docs/build.md).
 
-Install it, click **Connect** in the extension, then **Link game** in Gota.io. Pick **Teammate** for a second player or **Scout** to spectate. **F2** toggles Auto for one player. **F8** stops Auto for everyone.
+Click **Connect** in the extension, then **Link game** in Gota.io. Choose **Teammate** for another player or **Scout** to spectate. The pulse icon shows recent inputs and which ones the game confirmed.
 
-The extension requests debugger access to read game state and send inputs in linked games. Use these features only where permitted.
+**F2** toggles Auto for the current player. **F8** stops it for everyone.
 
-[Playing with a teammate](docs/playing.md) · [Privacy](docs/privacy.md) · [Checksums](https://github.com/HampusSE/hampusse-client/releases/download/v0.2.6/SHA256SUMS.txt) · [MIT](LICENSE)
+The extension requests debugger access to read game state and send inputs in linked games. Use these features only where permitted. The demo uses a simulated match.
 
-Unofficial project by HampusSE.
+[Playing with a teammate](docs/playing.md) · [Privacy](docs/privacy.md) · [Checksums](https://github.com/HampusSE/hampusse-client/releases/latest/download/SHA256SUMS.txt) · [MIT](LICENSE)

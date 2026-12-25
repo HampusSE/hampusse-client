@@ -387,10 +387,14 @@ export async function setupMate(host, mate) {
     }
     const party = setup.party;
     if (b.party && b.party !== a.party) return status('Check party');
-    if (
-      (a.party && a.party === b.party) ||
-      (a.members.includes(b.id) && b.members.includes(a.id))
-    ) {
+    const roster = a.members.includes(b.id) && b.members.includes(a.id);
+    party.roster = roster && a.inParty && b.inParty && !a.pending && !b.pending;
+    if ((a.party && a.party === b.party) || party.roster) {
+      if (party.roster) {
+        party.hostId = a.id;
+        party.mateId = b.id;
+        party.lobby = host.tracker.radarSnapshot.lobby;
+      }
       party.confirmed = true;
       return status('In party');
     }

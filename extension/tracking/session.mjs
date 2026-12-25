@@ -166,13 +166,25 @@ export class Session {
     await this.command('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...key });
     await this.command('Input.dispatchKeyEvent', { type: 'keyUp', ...key });
   }
-  space(down) {
+  eject(down) {
     return this.command('Input.dispatchKeyEvent', {
       type: down ? 'rawKeyDown' : 'keyUp',
-      code: 'Space',
-      key: ' ',
-      windowsVirtualKeyCode: 32,
-      nativeVirtualKeyCode: 32,
+      code: 'KeyW',
+      key: 'w',
+      windowsVirtualKeyCode: 87,
+      nativeVirtualKeyCode: 87,
+    });
+  }
+  space(down, binding = 'SPACE') {
+    if (!/^(SPACE|[A-Z0-9])$/.test(binding)) throw Error('Unsupported split key');
+    const space = binding === 'SPACE';
+    const vk = space ? 32 : binding.charCodeAt(0);
+    return this.command('Input.dispatchKeyEvent', {
+      type: down ? 'rawKeyDown' : 'keyUp',
+      code: space ? 'Space' : (/^[0-9]$/.test(binding) ? 'Digit' : 'Key') + binding,
+      key: space ? ' ' : binding.toLowerCase(),
+      windowsVirtualKeyCode: vk,
+      nativeVirtualKeyCode: vk,
     });
   }
   async reset() {

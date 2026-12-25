@@ -11,8 +11,8 @@ function installHud(bridge) {
         font:
           13px system-ui,
           sans-serif;
-        color: #f4f3ec;
-        --accent: #e5ef76;
+        color: #f6f7fa;
+        --accent: #def78b;
       }
       * {
         box-sizing: border-box;
@@ -21,8 +21,8 @@ function installHud(bridge) {
       select {
         font: inherit;
         color: inherit;
-        background: #262821;
-        border: 1px solid #474a39;
+        background: #292b32;
+        border: 1px solid #ffffff21;
         border-radius: 7px;
         padding: 6px 9px;
         cursor: pointer;
@@ -46,8 +46,8 @@ function installHud(bridge) {
         gap: 6px;
         align-items: center;
         padding: 7px;
-        background: #151713ed;
-        border: 1px solid #383b30;
+        background: #18191ef2;
+        border: 1px solid #ffffff22;
         border-radius: 11px;
         pointer-events: auto;
         max-width: calc(100vw - 24px);
@@ -73,10 +73,13 @@ function installHud(bridge) {
       .widget {
         position: absolute;
         overflow: hidden;
-        background: linear-gradient(145deg, #20221eea, #11130fed);
-        border: 1px solid #474b37;
-        border-radius: 13px;
-        box-shadow: 0 8px 24px #0004;
+        background: linear-gradient(140deg, #272930ed, #121318ef);
+        border: 1px solid #ffffff20;
+        border-radius: 17px;
+        box-shadow:
+          0 6px 24px #0003,
+          inset 0 1px #ffffff08;
+        container-type: inline-size;
         pointer-events: none;
         min-width: 150px;
         min-height: 70px;
@@ -87,7 +90,7 @@ function installHud(bridge) {
         font-size: 10px;
         font-weight: 750;
         letter-spacing: 1.6px;
-        color: #c0c6a9;
+        color: #b8bdcb;
         display: flex;
         justify-content: space-between;
       }
@@ -142,7 +145,7 @@ function installHud(bridge) {
       }
       .numbers small {
         font-size: 10px;
-        color: #939b83;
+        color: #aeb4c2;
         text-transform: uppercase;
         letter-spacing: 1px;
       }
@@ -156,7 +159,7 @@ function installHud(bridge) {
       }
       .status {
         max-width: 270px;
-        color: #b5bc9e;
+        color: #c3cad7;
         font-size: 11px;
       }
       .hidden {
@@ -196,15 +199,12 @@ function installHud(bridge) {
         flex-wrap: wrap;
         gap: 4px;
       }
-      .widget {
-        container-type: inline-size;
-      }
       .numbers strong {
-        font-size: clamp(12px, 9cqw, 26px);
+        font-size: clamp(12px, 9.4cqw, 26px);
       }
       .widget header span:last-child {
         letter-spacing: 0.5px;
-        color: #dce97b;
+        color: #def78b;
       }
       .toolbar button:active {
         transform: translateY(1px);
@@ -213,7 +213,7 @@ function installHud(bridge) {
         opacity: 0.6;
         padding: 2px;
         box-shadow: none;
-        background: #171914d9;
+        background: #17181fe6;
       }
       :host(:not(.editing)) .toolbar:hover {
         opacity: 1;
@@ -222,7 +222,7 @@ function installHud(bridge) {
         font-size: 11px;
         background: none;
         border: 0;
-        color: #dfe3d2;
+        color: #e7e9ef;
       }
       :host(:not(.editing)) .status {
         display: none;
@@ -231,19 +231,91 @@ function installHud(bridge) {
       :host(.lobby:not(.editing)) .toolbar {
         display: none;
       }
+      .numbers div:last-child {
+        text-align: right;
+      }
+      .numbers strong {
+        white-space: nowrap;
+        letter-spacing: -0.45px;
+        font-weight: 625;
+      }
+      .widget header {
+        font-weight: 650;
+        letter-spacing: 0.8px;
+      }
+      .widget header:focus-visible {
+        outline: 1px solid var(--accent);
+        outline-offset: -3px;
+        border-radius: 11px;
+      }
+      :host(:not(.editing)) .grip {
+        visibility: hidden;
+      }
+      [data-widget='mass']::after {
+        content: '';
+        position: absolute;
+        left: 13px;
+        right: 13px;
+        height: 2px;
+        bottom: 6px;
+        border-radius: 2px;
+        background: linear-gradient(
+          to right,
+          var(--accent) var(--used, 0%),
+          #ffffff1c var(--used, 0%)
+        );
+      }
+      [data-widget='telemetry'] #ping-value[data-lag='high'] {
+        color: #ffb488;
+      }
+      [data-widget='telemetry'] #ping-value[data-lag='good'] {
+        color: #a7e8d2;
+      }
+      .toolbar {
+        border-radius: 16px;
+        justify-content: center;
+      }
+      button:disabled {
+        opacity: 0.45;
+        cursor: default;
+      }
       .widget {
-        background: linear-gradient(145deg, #191c18f5, #111310ed);
-        border-color: #393d34;
-        border-radius: 12px;
+        translate: 0 var(--lift, 0px);
+      }
+      :host(.editing) .widget {
+        translate: none;
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        :host(:not(.editing)) .widget {
+          transition: translate 0.18s ease-out;
+        }
       }
       @media (max-width: 800px) {
         :host(:not(.editing)) [data-widget='radar'] {
           transform: scale(0.75);
           transform-origin: bottom right;
         }
-        :host(:not(.editing)) [data-widget='mass'] {
+        :host(:not(.editing)) :is([data-widget='mass'], [data-widget='telemetry']) {
           transform: scale(0.8);
           transform-origin: top left;
+        }
+        :host(:not(.editing)) [data-widget='leaderboard'] {
+          transform: scale(0.8);
+          transform-origin: top right;
+        }
+      }
+      @media (max-width: 470px) {
+        :host(:not(.editing)) .widget {
+          transform: scale(0.7);
+        }
+        :host(:not(.editing)) .widget header {
+          font-size: 12px;
+        }
+        :host(:not(.editing)) .numbers small {
+          font-size: 11px;
+        }
+        :host(:not(.editing)) [data-widget='radar'] {
+          transform: scale(0.66);
         }
       }
     </style>
@@ -254,8 +326,9 @@ function installHud(bridge) {
           <option>Competitive</option>
           <option>Minimal</option>
           <option>Multibox</option></select
-        ><button id="apply">Apply</button><button id="save">Export JSON</button
-        ><button id="load">Import JSON</button><span id="toggles"></span>
+        ><button id="apply">Apply</button><button id="undo" disabled>Undo</button
+        ><button id="save">Export JSON</button><button id="load">Import JSON</button
+        ><span id="toggles"></span>
       </div>
       <span class="status" id="status"></span>
     </div>`;
@@ -288,11 +361,43 @@ function installHud(bridge) {
     el.dataset.widget = name;
     el.innerHTML = `<header><span>${title}</span><span>${name === 'radar' ? 'Gota.io' : '⋮⋮'}</span></header><div class="body ${name === 'radar' ? 'radar-body' : ''}">${content}</div><div class="resize" aria-label="Resize ${name}"></div>`;
     root.append(el);
+    if (name !== 'radar') el.querySelector('header span:last-child').className = 'grip';
+    const handle = el.querySelector('header');
+    handle.title = 'Drag to move. Arrow keys move, Shift + arrows resize.';
+    handle.addEventListener('keydown', (e) => {
+      const dir = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }[
+        e.key
+      ];
+      if (!editing || !dir || !e.isTrusted) return;
+      e.preventDefault();
+      if (!e.repeat) remember();
+      const w = layout.widgets[name],
+        step = e.altKey ? 1 : 8;
+      if (e.shiftKey) {
+        w.width = Math.max(150, Math.min(innerWidth - 24, 1000, el.offsetWidth + step * dir[0]));
+        w.height = Math.max(
+          name === 'radar' ? 155 : 80,
+          Math.min(innerHeight - 62, 1000, el.offsetHeight + step * dir[1]),
+        );
+      } else {
+        w.x = Math.max(
+          0,
+          Math.min(1, w.x + (step * dir[0]) / Math.max(1, innerWidth - el.offsetWidth - 24)),
+        );
+        w.y = Math.max(
+          0,
+          Math.min(1, w.y + (step * dir[1]) / Math.max(1, innerHeight - el.offsetHeight - 62)),
+        );
+      }
+      place();
+      save();
+    });
     widgets[name] = el;
     const toggle = document.createElement('button');
     toggle.textContent = el.querySelector('header span').textContent.toLowerCase();
     toggle.dataset.toggle = name;
     toggle.onclick = () => {
+      remember();
       layout.widgets[name].visible = !layout.widgets[name].visible;
       place();
       save();
@@ -301,6 +406,21 @@ function installHud(bridge) {
     el.querySelector('header').onpointerdown = (e) => begin(e, name, false);
     el.querySelector('.resize').onpointerdown = (e) => begin(e, name, true);
   }
+  const undo = root.querySelector('#undo');
+  const past = [];
+  function remember() {
+    if (!layout) return;
+    past.push(structuredClone(layout));
+    if (past.length > 16) past.shift();
+    undo.disabled = false;
+  }
+  undo.onclick = () => {
+    if (!past.length) return;
+    layout = past.pop();
+    undo.disabled = !past.length;
+    place();
+    save();
+  };
   function place() {
     if (!layout) return;
     for (const [name, el] of Object.entries(widgets)) {
@@ -310,7 +430,12 @@ function installHud(bridge) {
           Math.max(w.height, name === 'radar' ? 155 : 80),
           Math.max(70, innerHeight - 62),
         );
-      el.style.cssText = `width:${width}px;height:${height}px;left:${12 + w.x * Math.max(0, innerWidth - width - 24)}px;top:${12 + w.y * Math.max(0, innerHeight - height - 62)}px`;
+      Object.assign(el.style, {
+        width: width + 'px',
+        height: height + 'px',
+        left: 12 + w.x * Math.max(0, innerWidth - width - 24) + 'px',
+        top: 12 + w.y * Math.max(0, innerHeight - height - 62) + 'px',
+      });
       el.classList.toggle('hidden', !w.visible);
       root.querySelector(`[data-toggle=${name}]`).setAttribute('aria-pressed', String(w.visible));
     }
@@ -321,6 +446,7 @@ function installHud(bridge) {
     e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
     drag = {
+      moved: false,
       name,
       resize,
       x: e.clientX,
@@ -333,6 +459,10 @@ function installHud(bridge) {
     const w = layout.widgets[drag.name],
       dx = e.clientX - drag.x,
       dy = e.clientY - drag.y;
+    if (!drag.moved && (dx || dy)) {
+      remember();
+      drag.moved = true;
+    }
     if (drag.resize) {
       w.width = Math.max(150, Math.min(1000, innerWidth - 24, drag.rect.width + dx));
       w.height = Math.max(70, Math.min(1000, innerHeight - 62, drag.rect.height + dy));
@@ -385,12 +515,18 @@ function installHud(bridge) {
   }
   root.querySelector('#edit').onclick = () => {
     editing = !editing;
+    for (const w of Object.values(widgets)) w.querySelector('header').tabIndex = editing ? 0 : -1;
+    if (!editing) {
+      past.length = 0;
+      undo.disabled = true;
+    }
     host.classList.toggle('editing', editing);
     root.querySelector('#edit').setAttribute('aria-pressed', String(editing));
     root.querySelector('#edit').textContent = editing ? 'Done' : 'Layout';
   };
 
   root.querySelector('#apply').onclick = async () => {
+    remember();
     const result = await action('preset', root.querySelector('#presets').value);
     if (result) {
       layout = result;
@@ -402,8 +538,12 @@ function installHud(bridge) {
     if (await action('export')) message('Preset exported');
   };
   root.querySelector('#load').onclick = async () => {
+    const before = structuredClone(layout);
     const result = await action('import');
     if (result) {
+      past.push(before);
+      if (past.length > 16) past.shift();
+      undo.disabled = false;
       layout = result;
       place();
       message('Preset imported');
@@ -465,7 +605,7 @@ function installHud(bridge) {
         map.height * scale,
       );
     } else {
-      ctx.fillStyle = '#b8c0a5';
+      ctx.fillStyle = '#c3c9d6';
       ctx.font = '12px system-ui';
       ctx.textAlign = 'center';
       ctx.fillText('Waiting for minimap', w / 2, h / 2);
@@ -503,7 +643,7 @@ function installHud(bridge) {
         const size = Math.min(w, h - 24);
         ctx.drawImage(native, (w - size) / 2, 0, size, size);
       }
-      ctx.fillStyle = '#b8c0a5';
+      ctx.fillStyle = '#c3c9d6';
       ctx.font = '11px system-ui';
       ctx.textAlign = 'center';
       ctx.fillText('Native map · calibrating', w / 2, h - 6);
@@ -516,14 +656,14 @@ function installHud(bridge) {
       top = (h - mh) / 2;
     const x = (v) => left + (v - b.minX) * scale,
       y = (v) => top + (v - b.minY) * scale;
-    ctx.strokeStyle = '#525b3b';
+    ctx.strokeStyle = '#525664';
     ctx.lineWidth = 1;
     ctx.strokeRect(left, top, mw, mh);
     ctx.font = '9px system-ui';
     ctx.textAlign = 'left';
     for (let i = 0; i < 5; i++) {
       if (i) {
-        ctx.strokeStyle = '#32392b';
+        ctx.strokeStyle = '#373b47';
         ctx.beginPath();
         ctx.moveTo(left + (mw * i) / 5, top);
         ctx.lineTo(left + (mw * i) / 5, top + mh);
@@ -533,7 +673,7 @@ function installHud(bridge) {
       }
       if (!relative)
         for (let j = 0; j < 5; j++) {
-          ctx.fillStyle = '#697354';
+          ctx.fillStyle = '#777e91';
           ctx.fillText(
             String.fromCharCode(65 + j) + (i + 1),
             left + (mw * i) / 5 + 3,
@@ -558,6 +698,19 @@ function installHud(bridge) {
     ctx.beginPath();
     ctx.rect(left, top, mw, mh);
     ctx.clip();
+    const largest = (a, b) => (!a || a.radius < b.radius ? b : a);
+    const lead = own.reduce(largest, null);
+    const ally = visible.filter((c) => c.relation === 'ally').reduce(largest, null);
+    if (lead && ally) {
+      ctx.save();
+      ctx.strokeStyle = '#99cfff8a';
+      ctx.setLineDash([3, 4]);
+      ctx.beginPath();
+      ctx.moveTo(x(lead.x), y(lead.y));
+      ctx.lineTo(x(ally.x), y(ally.y));
+      ctx.stroke();
+      ctx.restore();
+    }
     for (const c of radar.cells) {
       const age = c.age + elapsed;
       if (age > 3000) continue;
@@ -576,6 +729,24 @@ function installHud(bridge) {
       const px = x(c.x),
         py = y(c.y),
         r = Math.max(2, Math.min(18, c.radius * scale));
+      if (live && age <= 220 && c.motion && c.radius > ownRadius && c.relation === 'other') {
+        const { vx, vy } = c.motion;
+        const speed = Math.hypot(vx, vy);
+        const length = Math.min(15, 0.27 * scale * speed);
+        if (length > 3) {
+          const dx = vx / speed,
+            dy = vy / speed;
+          const tx = px + dx * (r + length),
+            ty = py + dy * (r + length);
+          ctx.beginPath();
+          ctx.moveTo(px, py);
+          ctx.lineTo(tx, ty);
+          ctx.lineTo(tx - 3 * dx - 2 * dy, ty - 3 * dy + 2 * dx);
+          ctx.moveTo(tx, ty);
+          ctx.lineTo(tx - 3 * dx + 2 * dy, ty - 3 * dy - 2 * dx);
+          ctx.stroke();
+        }
+      }
       ctx.beginPath();
       if (live) {
         ctx.arc(px, py, r, 0, Math.PI * 2);
@@ -603,6 +774,17 @@ function installHud(bridge) {
       ctx.beginPath();
       ctx.arc(x(c.x), y(c.y), Math.max(4, Math.min(20, c.radius * scale + 2)), 0, Math.PI * 2);
       ctx.stroke();
+    }
+    if (lead && ally && Math.hypot(lead.x - ally.x, lead.y - ally.y) * scale > 29) {
+      ctx.font = '600 10px system-ui';
+      ctx.textAlign = 'center';
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = '#18191f';
+      ctx.fillStyle = '#b9defe';
+      const px = Math.max(left + 14, Math.min(left + mw - 14, x(ally.x)));
+      const py = y(ally.y) < top + 25 ? y(ally.y) + 18 : y(ally.y) - 10;
+      ctx.strokeText('Ally', px, py);
+      ctx.fillText('Ally', px, py);
     }
     ctx.restore();
     ctx.globalAlpha = 1;
@@ -656,6 +838,34 @@ function installHud(bridge) {
     if (panel.style.getPropertyValue('--hse-offset') !== offset)
       panel.style.setProperty('--hse-offset', offset);
   }
+  // Positions are preferences. Move top widgets below the controls on
+  // narrow windows without writing the temporary adjustment to the preset.
+  function avoidControls() {
+    if (editing) return;
+    const dock = document.getElementById('hse-dock')?.getBoundingClientRect();
+    const boxes = dock ? [dock] : [];
+    const nodes = [widgets.mass, widgets.telemetry, widgets.leaderboard]
+      .filter((el) => !el.classList.contains('hidden'))
+      .sort((a, b) => a.offsetTop - b.offsetTop);
+    for (const el of nodes) {
+      const { left, right, height } = el.getBoundingClientRect();
+      let top = el.offsetTop;
+      for (const b of boxes) {
+        if (
+          left < b.right + 6 &&
+          right > b.left - 6 &&
+          top < b.bottom + 8 &&
+          top + height > b.top - 8
+        )
+          top = b.bottom + 8;
+      }
+      const lift = Math.max(0, Math.min(innerHeight - height - 48, top) - el.offsetTop);
+      const px = lift + 'px';
+      if (el.style.getPropertyValue('--lift') !== px) el.style.setProperty('--lift', px);
+      top = el.offsetTop + lift;
+      boxes.push({ left, right, top, bottom: top + height });
+    }
+  }
   function tick() {
     if (stopped) return;
     const menu = document.querySelector('#main');
@@ -668,6 +878,7 @@ function installHud(bridge) {
     );
     if (editing && host.classList.contains('lobby')) root.querySelector('#edit').click();
     if (!host.hidden && !host.classList.contains('lobby') && !document.hidden) {
+      avoidControls();
       dockPanel('party-panel', 'left');
       dockPanel('extra-panel', 'right');
       for (const [target, source] of [
@@ -675,9 +886,23 @@ function installHud(bridge) {
         ['pieces-value', 'pCells'],
         ['fps-value', 'pFps'],
         ['ping-value', 'pPing'],
-      ])
-        root.getElementById(target).textContent =
-          document.querySelector('#' + source + ' span')?.textContent?.trim() || '-';
+      ]) {
+        const el = root.getElementById(target);
+        const value = document.querySelector('#' + source + ' span')?.textContent?.trim() || '-';
+        if (el.textContent === value) continue;
+        el.textContent = value;
+        if (target === 'pieces-value') {
+          const [count, cap] = value.split('/').map(Number);
+          widgets.mass.style.setProperty(
+            '--used',
+            cap && count >= 0 ? Math.min(100, (count / cap) * 100) + '%' : '0%',
+          );
+        }
+        if (target === 'ping-value') {
+          const ping = parseInt(value, 10);
+          el.dataset.lag = ping > 160 ? 'high' : ping <= 80 ? 'good' : '';
+        }
+      }
       const original = document.querySelector('#leaderboard-canvas'),
         out = canvasContext(widgets.leaderboard.querySelector('canvas'));
       if (original?.width && original.height && out) {

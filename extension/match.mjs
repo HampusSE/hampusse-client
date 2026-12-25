@@ -98,7 +98,7 @@ function create(id, setup) {
     setup,
     tracker,
     role: setup?.role || 'player',
-    teammate: setup?.role === 'player',
+    teammate: setup?.role === 'player' || (!setup && !!primary),
     spawns: setup?.role === 'player' ? new SpawnTracker() : null,
     ready: false,
     index: [0, 1, 2, 3].find((i) => !players().some((g) => g.index === i)),
@@ -146,7 +146,12 @@ function create(id, setup) {
     (decision) => game.spawns?.sent(decision),
     (owner, f, result) => {
       const group = squad(game, players());
-      if (group.team?.movementOnly) return false;
+      if (
+        group.team?.movementOnly &&
+        !group.team.localAttack &&
+        !(result.pass && group.team.passOnly)
+      )
+        return false;
       if (result.retrySpawn) {
         if (
           group.uncertain ||
@@ -170,6 +175,15 @@ function create(id, setup) {
         return pass?.action === 'candidate' && pass.key === result.key;
       }
       if (holdingForPartner(group.team)) return false;
+      if (
+        result.outcome.run &&
+        (!group.team?.partyConfirmed ||
+          group.team.turn?.key !== result.outcome.turnKey ||
+          group.team.turn?.run?.target !== result.serverId ||
+          group.team.turn.run.owner !== owner ||
+          group.team.turn.run.hops !== result.outcome.run.left + 1)
+      )
+        return false;
       return (
         !group.uncertain &&
         !group.allies.includes(owner) &&
@@ -184,15 +198,22 @@ function create(id, setup) {
     const f = tracker.radarSnapshot;
     const good = f && store.read().selfVerified;
     const mode = good ? readMode(f).name : '';
+    const warning = players().find(
+      (p) => (p === game || game === primary) && (p.disconnectNote || p.idleUntil > Date.now()),
+    );
+    const alert =
+      warning &&
+      (warning === game ? '' : 'P' + (warning.index + 1) + ' · ') +
+        (warning.disconnectNote || 'Idle warning · switch to manual play');
     const label =
-      game.disconnectNote ||
+      alert ||
       (Date.now() - game.noticeAt < 2800
         ? game.notice
         : good
           ? game.auto
             ? f.editing || game.editing
               ? 'Paused · editing'
-              : game.driver.status
+              : game.driver.feedback
             : mode + ' · ' + f.cells.length + ' cells'
           : f?.issue || game.label);
     const recentPass = players()
@@ -209,6 +230,7 @@ function create(id, setup) {
       players().find((g) => g.setup?.label && g.role !== 'scout' && !g.setup.cancelled);
     send(id, {
       pending: joining || '',
+      disconnected: !!game.disconnectNote,
       retry:
         primary !== game &&
         game.role === 'player' &&
@@ -226,24 +248,36 @@ function create(id, setup) {
       leader: primary === game,
       teammate: game.teammate,
       label,
-      team: joining
-        ? joining === 'mate'
-          ? 'Opening teammate…'
-          : 'Opening scout…'
-        : recentPass
-          ? 'P' + (recentPass.index + 1) + ' passed mass'
-          : game.setup?.label ||
-            (child
-              ? child.setup.label +
-                ' · P' +
-                (child.index + 1) +
-                ' ' +
-                (child.tracker.radarSnapshot?.background
-                  ? 'background'
-                  : child.auto
-                    ? child.tracker.radarSnapshot?.issue || child.driver.status
-                    : 'manual')
-              : ''),
+      warning: !!alert,
+      details: {
+        mode,
+        index: game.index + 1,
+        plan: game.auto ? game.driver.status : game.role === 'scout' ? 'Spectating' : 'Manual',
+        keys: f?.splitKeys,
+        recent: game.driver.history(),
+      },
+      team: alert
+        ? ''
+        : joining
+          ? joining === 'mate'
+            ? 'Opening teammate…'
+            : 'Opening scout…'
+          : recentPass
+            ? 'P' + (recentPass.index + 1) + ' passed mass'
+            : game.setup?.label ||
+              (child
+                ? child.setup.label +
+                  ' · P' +
+                  (child.index + 1) +
+                  ' ' +
+                  (!child.teammate && child.auto
+                    ? 'Regular · switch to Teammate for fast feeds'
+                    : child.tracker.radarSnapshot?.background
+                      ? 'background'
+                      : child.auto
+                        ? child.tracker.radarSnapshot?.issue || child.driver.feedback
+                        : 'manual')
+                : ''),
 
       radar: radar.read(id),
     });
@@ -254,6 +288,7 @@ function create(id, setup) {
 async function recoverPlayer(game, f) {
   if (!game.auto || game.role === 'scout' || !f.lobby || readMode(f).name !== 'Beta2') return;
   if (f.count > 0 && f.selfVerified && !f.menu) {
+    if (game.life?.deadAt) game.driver.pause(true);
     if (game.life?.id !== f.selfOwnerId || game.life?.lobby !== f.lobby || game.life.deadAt)
       game.life = { id: f.selfOwnerId, lobby: f.lobby, attempts: 0 };
     return;
@@ -272,7 +307,7 @@ async function recoverPlayer(game, f) {
   const now = Date.now();
   life.deadAt ??= now;
   f.issue = 'Waiting to respawn';
-  if (now - life.deadAt < 1500 || now < life.retryAt) return;
+  if (now - life.deadAt < (game.teammate ? 450 : 1500) || now < life.retryAt) return;
   if (life.attempts >= 2) {
     f.issue = 'Check respawn';
     return;
@@ -305,12 +340,18 @@ async function observe(game) {
   if (!f || f.error) {
     game.label = 'Waiting for game scene';
     if (f?.error === 'disconnected') {
-      const cause = f.idle ? 'Disconnected · game reported inactivity' : 'Game connection closed';
+      const cause =
+        f.idle || Date.now() - game.idleClosedAt < 3000
+          ? 'Disconnected · game reported inactivity'
+          : 'Game connection closed';
       const last = session.lastMoveAt;
       const elapsed = last ? Math.max(0, Math.round((Date.now() - last) / 1000)) : null;
       const detail =
         elapsed === null ? 'no aim confirmed' : 'last aim ' + elapsed + 's before close';
-      game.disconnectNote = game.auto ? cause + ' · ' + detail : cause;
+      game.disconnectNote ||= game.auto ? cause + ' · ' + detail : cause;
+      game.idleUntil = 0;
+      if (game.setup) game.setup.cancelled = true;
+      if (game.auto) setAuto(game, false);
       session.lastMoveAt = 0;
       game.life = null;
       game.nextScan = Date.now() + 1200;
@@ -331,7 +372,10 @@ async function observe(game) {
     return;
   }
   f.lobby = room(f, id);
-  if (f.lobby) game.disconnectNote = '';
+  if (f.lobby && game.disconnectNote) {
+    game.disconnectNote = '';
+    game.idleClosedAt = 0;
+  }
   f.partyHash = f.party || null;
   if (
     tracker.radarSnapshot &&
@@ -584,7 +628,23 @@ export async function control(id, action) {
     game.driver.pause(true);
     game.publish();
   }
-  if (action === 'toggle') setAuto(game, !game.auto);
+  if (action === 'idleWarning' && !game.disconnectNote) {
+    game.idleUntil = Date.now() + 60000;
+    game.publish();
+  }
+  if (action === 'idleClosed') {
+    game.idleClosedAt = Date.now();
+    if (game.disconnectNote)
+      game.disconnectNote = game.disconnectNote.replace(
+        'Game connection closed',
+        'Disconnected · game reported inactivity',
+      );
+    game.publish();
+  }
+  if (action === 'toggle' && !game.disconnectNote) {
+    if (game.auto) game.idleUntil = 0;
+    setAuto(game, !game.auto);
+  }
   if (action === 'rings') {
     game.rings = !game.rings;
     game.publish();
@@ -594,6 +654,8 @@ export async function control(id, action) {
   }
   if (action === 'retry' && primary && game !== primary && game.role === 'player') {
     if (game.setup) game.setup.cancelled = true;
+    game.teammate = true;
+    game.driver.pause(true);
     game.setup = { role: 'player', spawn: true, at: 0, label: 'Joining P1' };
     game.publish();
   }

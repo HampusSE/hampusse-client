@@ -59,14 +59,15 @@
       markers fade over three seconds.
     </p>
     <p>
-      Auto takes over steering and sends mouse movements and split key presses to the linked game.
-      It can steer in the background, use the configured respawn key in Beta2 and split towards a
-      confirmed partner to pass mass. Adding a teammate can select a server, start play, exchange a
-      party code or send /invite with a player ID through the game chat. The extension checks for a
-      draft first. It compares the invitation with P1’s ID or nickname in memory before accepting.
-      Adding a scout selects a server and starts spectating. Code and player IDs stay in your
-      browser and the game. The Windows dashboard receives no party code, chat, nickname, cookie or
-      page URL.
+      Auto takes over steering and sends mouse movements, split key presses and W to eject mass to
+      the linked game. It can steer in the background, use the configured respawn key in Beta2 and
+      split towards a confirmed partner to pass mass. It checks new game chat rows locally for
+      system idle warnings and disconnects. Only the type of notice goes to the extension worker.
+      Adding a teammate can select a server, start play, exchange a party code or send /invite with
+      a player ID through the game chat. The extension checks for a draft first. It compares the
+      invitation with P1’s ID or nickname in memory before accepting. Adding a scout selects a
+      server and starts spectating. Code and player IDs stay in your browser and the game. The
+      Windows dashboard receives no party code, chat, nickname, cookie or page URL.
     </p>
     <p>
       F8 stops Auto and pending team setup. HUD only on P1 detaches the debugger from all games.
@@ -75,6 +76,10 @@
     </p>
     <p>
       <a href="https://github.com/HampusSE/hampusse-client/issues">Contact HampusSE on GitHub</a>
+    </p>
+    <p>
+      Recent plays keeps up to four Auto inputs and their observed results in memory. Switching Auto
+      off or unlinking clears them.
     </p>
   </body>
 </html>

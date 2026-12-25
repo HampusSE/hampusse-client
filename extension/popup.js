@@ -1,6 +1,7 @@
 const $ = (s) => document.querySelector(s);
 const storage = chrome.storage.local;
 const message = (type) => chrome.runtime.sendMessage({ type });
+$('#build').textContent = 'v' + chrome.runtime.getManifest().version;
 let online = false;
 function status(connected) {
   online = connected;
@@ -9,6 +10,9 @@ function status(connected) {
   $('#state').textContent = online ? 'Connected' : 'Optional';
   $('#state').classList.toggle('live', online);
   $('#download').hidden = online;
+  $('#steps').textContent = online
+    ? 'Choose Link game in Gota.io for rings, shared radar and Auto. Linking attaches the browser debugger.'
+    : 'Connect first, then choose Link game in Gota.io. Rings, shared radar and Auto use the browser debugger.';
 }
 async function render() {
   const settings = await storage.get({

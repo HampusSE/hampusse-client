@@ -257,3 +257,77 @@ test('a different receiver piece cannot confirm the previous pass', () => {
   for (let n = 0; n < 40; n++) assert.notEqual(step().action, 'split');
   assert.equal(pilot.lastPassAt, 0);
 });
+
+test('the final rapid pass check ignores distant changes but protects both ends', async () => {
+  for (const [label, change, allowed] of [
+    ['far player left', () => {}, true],
+    ['player near P1', (s, c) => s.cells.push({ ...c, x: 350 }), false],
+    ['virus near P2', (s) => s.obstacles.push({ id: 56, x: -120, y: 0, radius: 35 }), false],
+    ['P1 split elsewhere', (s, c) => s.cells.push({ ...c, ownerId: 28 }), false],
+    ['approaching blocker', (s, c) => s.cells.push({ ...c, x: 1200, vx: -2900 }), false],
+  ]) {
+    const { state, team, f, mate } = game();
+    const far = { ...mate, id: 15, serverId: 15, ownerId: 42, x: 3000 };
+    f.cells.push(far);
+    f.obstacles.push({ id: 55, x: 3200, y: 0, radius: 50 });
+    const tracker = {
+      store: { read: () => state },
+      radarSnapshot: f,
+      allies: [28],
+      team,
+      sameLobby: () => true,
+    };
+    const taps = [];
+    const driver = new Driver(
+      {
+        async move() {
+          return true;
+        },
+        async read() {
+          const snap = { ...f, cells: f.cells.slice(0, 2), obstacles: [] };
+          change(snap, far);
+          return snap;
+        },
+        async space(down) {
+          taps.push(down);
+        },
+      },
+      tracker,
+      () => true,
+      () => {},
+    );
+    driver.pilot.update = () => ({
+      action: 'split',
+      aim: { x: 810, y: 300 },
+      pass: true,
+      serverId: 2,
+      outcome: { owner: 28, turn: { rapid: true } },
+    });
+    driver.pilot.sent = () => {};
+    f.observedAt = f.networkAt = Date.now();
+    await driver.tick();
+    driver.pause(true);
+    assert.deepEqual(taps, allowed ? [true, false] : [], label);
+  }
+});
+
+test('native split keys respect rebindings, mass, conflicts, requested waves and the cap', () => {
+  const { splitBinding } = require('../extension/decision/driver.mjs');
+  const { f, self } = game();
+  const pass = { pass: true, outcome: { turn: { rapid: true } } };
+  f.splitKeys = { 1: 'SPACE', 2: null, 3: 'R', 4: null };
+  assert.deepEqual(splitBinding(pass, f), { key: 'R', waves: 3 });
+  f.splitKeys[4] = 'G';
+  assert.deepEqual(splitBinding(pass, f), { key: 'G', waves: 4 });
+  f.limit = 8;
+  assert.equal(splitBinding(pass, f).key, 'R');
+  f.splitKeys[2] = 'Q';
+  assert.equal(splitBinding({ outcome: { run: { left: 1 } } }, f).key, 'Q');
+  f.splitKeys[2] = 'R';
+  assert.equal(splitBinding(pass, f).key, 'SPACE');
+  f.splitKeys = { 1: 'V', 3: 'R' };
+  self.radius = 50;
+  assert.equal(splitBinding(pass, f).key, 'V');
+  f.splitKeys[1] = null;
+  assert.equal(splitBinding(pass, f), null);
+});

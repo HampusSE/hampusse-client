@@ -104,7 +104,7 @@ async function run() {
     await game.waitForFunction(
       () =>
         getComputedStyle(document.getElementById('btn-play')).backgroundColor ===
-        'rgb(226, 238, 120)',
+        'rgb(222, 247, 139)',
     );
     await game.bringToFront();
     for (const width of [1280, 680]) {
@@ -134,6 +134,15 @@ async function run() {
     await game.screenshot({ path: 'test-results/layout.png' });
     const widget = game.locator('[data-widget=mass]');
     const start = await widget.boundingBox();
+    await widget.locator('header').press('ArrowRight');
+    await game.locator('#undo:enabled').waitFor();
+    assert((await widget.boundingBox()).x > start.x + 6);
+    await game.locator('#undo').click();
+    assert(Math.abs((await widget.boundingBox()).x - start.x) < 2);
+    await widget.locator('header').press('Shift+ArrowRight');
+    assert((await widget.boundingBox()).width > start.width + 6);
+    await game.locator('#undo').click();
+    assert.equal((await widget.boundingBox()).width, start.width);
     await game.mouse.move(start.x + 24, start.y + 15);
     await game.mouse.down();
     await game.mouse.move(170, 165, { steps: 10 });
@@ -202,7 +211,70 @@ async function run() {
     });
     await game.bringToFront();
     await game.waitForFunction(() => document.querySelector('#hse-dock'));
-    await game.screenshot({ path: 'test-results/views.png' });
+    await popup.getByText('Competitive').click();
+    await game.bringToFront();
+    await worker.evaluate(async () => {
+      const [tab] = (await chrome.tabs.query({ url: 'https://play.gota.io/*' })).sort(
+        (a, b) => a.id - b.id,
+      );
+      await chrome.tabs.sendMessage(tab.id, {
+        type: 'match',
+        linked: true,
+        auto: true,
+        rings: true,
+        leader: true,
+        role: 'player',
+        tile: true,
+        label: 'Covering return',
+        team: 'P2 · Passing mass',
+        details: {
+          index: 1,
+          mode: 'Beta2',
+          plan: 'Covering return',
+          keys: { 1: 'SPACE', 3: 'R' },
+          recent: [],
+        },
+        radar: {
+          sources: 2,
+          bounds: { minX: 0, maxX: 2000, minY: 0, maxY: 2000 },
+          cells: [
+            { x: 1000, y: 1100, radius: 103, relation: 'self' },
+            { x: 835, y: 1230, radius: 55, relation: 'self' },
+            { x: 480, y: 720, radius: 62, relation: 'ally' },
+            { x: 1520, y: 1530, radius: 140, relation: 'other', motion: { vx: -330, vy: -490 } },
+            { x: 1400, y: 535, radius: 38, kind: 'virus', relation: 'other' },
+          ].map((c) => ({ current: true, age: 0, ...c })),
+        },
+      });
+    });
+    const controls = game.locator('#hse-dock');
+    for (const width of [1280, 600, 390]) {
+      await game.setViewportSize({ width, height: 800 });
+      await delay(350);
+      const bar = await controls.boundingBox(),
+        mass = await widget.boundingBox();
+      assert(bar && bar.x >= 0 && bar.x + bar.width <= width, 'dock stays in viewport');
+      assert(mass.x + mass.width <= bar.x || mass.y >= bar.y + bar.height, 'mass clears dock');
+      const boxes = await game
+        .locator('[data-widget]')
+        .evaluateAll((nodes) => nodes.map((el) => el.getBoundingClientRect().toJSON()));
+      for (const [index, b] of boxes.entries())
+        for (const other of boxes.slice(index + 1))
+          assert(
+            b.right <= other.left ||
+              b.left >= other.right ||
+              b.bottom <= other.top ||
+              b.top >= other.bottom,
+            'widgets overlap at ' + width,
+          );
+      assert(bar.height < 142, 'keep active play visible');
+      await game.screenshot({
+        path: 'test-results/views-' + width + '.png',
+        animations: 'disabled',
+      });
+    }
+    await game.setViewportSize({ width: 1280, height: 800 });
+    await game.screenshot({ path: 'test-results/views.png', animations: 'disabled' });
     await worker.evaluate(async () => {
       const tabs = (await chrome.tabs.query({ url: 'https://play.gota.io/*' })).sort(
         (a, b) => a.id - b.id,

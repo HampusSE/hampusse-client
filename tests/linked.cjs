@@ -151,6 +151,11 @@ async function run() {
       .locator('#hse-dock nav button[aria-current="true"]')
       .filter({ hasText: 'P2' })
       .waitFor({ timeout: 5000 });
+    const mateDock = mate.locator('#hse-dock');
+    await mateDock.locator('.fold').click();
+    assert.equal(await button(mate, 'style').isVisible(), false);
+    assert(await button(mate, 'toggle').isVisible());
+    await mateDock.locator('.fold').click();
     await mate.screenshot({ path: 'test-results/teammate-mode.png' });
     console.log('P2 switched between Teammate and Regular without changing Auto.');
     await auto(mate, false);
@@ -226,14 +231,113 @@ async function run() {
     await auto(mate, true);
     await button(p, 'toggle').click();
     await auto(p, true);
-    await mate.waitForFunction(() => presses.length >= 2, null, { polling: 50 });
+    await mate.waitForFunction(() => presses.length >= 4, null, { polling: 50 });
     await delay(550);
-    assert.deepEqual(await mate.evaluate(() => presses), [
-      [510, 263],
+    assert.deepEqual(await mate.evaluate(() => presses), Array(4).fill([510, 263]));
+    assert.deepEqual(await p.evaluate(() => presses), []);
+    const duration = await mate.evaluate(() => Math.round(times[3] - times[0]));
+    assert(duration < 1000, 'Four-tap opening took ' + duration + ' ms');
+    console.log(
+      'Opening: four confirmed P2 taps in ' + duration + ' ms and stopped at the split floor.',
+    );
+    await Promise.all([p, mate].map((page) => page.evaluate(() => window.finishOpening())));
+    await mate
+      .waitForFunction(() => presses.length >= 8, null, { timeout: 5500, polling: 50 })
+      .catch(async (e) => {
+        console.log(
+          await mate.evaluate(() => [
+            window.respawnDelay,
+            presses,
+            times,
+            document.body.innerText.slice(-450),
+          ]),
+        );
+        throw e;
+      });
+    const restart = await mate.evaluate(() => [window.respawnDelay, times[4] - window.diedAt]);
+    assert(restart[0] >= 450 && restart[1] > restart[0]);
+    assert.deepEqual(await p.evaluate(() => presses), []);
+    console.log('P2 respawned and resumed feeding after ' + Math.round(restart[1]) + ' ms.');
+    await p.keyboard.press('F8');
+    await auto(mate, false);
+    await auto(p, false);
+    await Promise.all([p, mate].map((page) => page.evaluate(() => window.prepareNative())));
+    await delay(400);
+    await button(mate, 'toggle').click();
+    await auto(mate, true);
+    await mate
+      .waitForFunction(() => presses.length >= 1, null, { timeout: 4200, polling: 50 })
+      .catch(async (e) => {
+        console.log(
+          await mate.evaluate(() => [
+            nativeKeys,
+            presses,
+            document.querySelector('#hse-dock')?.shadowRoot?.querySelector('output')?.textContent,
+          ]),
+        );
+        throw e;
+      });
+    await delay(300);
+    assert.deepEqual(await mate.evaluate(() => nativeKeys), [
+      ['KeyR', 82, [510, 263]],
+      ['up', 82],
+    ]);
+    assert.deepEqual(await mate.evaluate(() => presses), [[510, 263]]);
+    assert.deepEqual(await p.evaluate(() => [nativeKeys, presses]), [[], []]);
+    console.log(
+      'Crowded view: native R down/up, confirmed 8x catch, one Space follow-up, manual P1 untouched.',
+    );
+    await p.keyboard.press('F8');
+    await auto(mate, false);
+    await Promise.all([p, mate].map((page) => page.evaluate(() => window.prepareNativeAttack())));
+    await delay(400);
+    await button(p, 'toggle').click();
+    await auto(p, true);
+    await button(mate, 'toggle').click();
+    await auto(mate, true);
+    await p.waitForFunction(() => nativeKeys.length >= 2, null, { timeout: 4200, polling: 50 });
+    await delay(250);
+    assert.deepEqual(await p.evaluate(() => nativeKeys), [
+      ['KeyR', 82, [986, 263]],
+      ['up', 82],
+    ]);
+    assert.deepEqual(await mate.evaluate(() => [nativeKeys, presses]), [[], []]);
+    assert.deepEqual(await p.evaluate(() => presses), []);
+    await bar.locator('.inspect').click();
+    await bar.locator('.events').filter({ hasText: 'R ×8' }).waitFor();
+    assert.match(await bar.locator('.events').innerText(), /Attack/);
+    await bar.locator('.keys').filter({ hasText: 'R' }).waitFor();
+    await p.screenshot({ path: 'test-results/activity.png', animations: 'disabled' });
+    await bar.locator('.inspect').click();
+    assert.equal(await bar.locator('.details').isVisible(), false);
+    console.log(
+      'Triple attack with a distant unknown sprite. One R, no repeated split. Recent plays verified.',
+    );
+    await p.keyboard.press('F8');
+    await auto(mate, false);
+    await auto(p, false);
+    await Promise.all([p, mate].map((page) => page.evaluate(() => window.prepareRelay())));
+    await delay(400);
+    await button(p, 'toggle').click();
+    await auto(p, true);
+    await button(mate, 'toggle').click();
+    await auto(mate, true);
+    await p
+      .waitForFunction(() => presses.length >= 3, null, { timeout: 4800, polling: 50 })
+      .catch(async (e) => {
+        console.log(await p.evaluate(() => [presses, times, document.body.innerText.slice(-450)]));
+        throw e;
+      });
+    const shots = await p.evaluate(() => [presses, times]);
+    assert.deepEqual(shots[0], [
+      [949, 263],
+      [949, 263],
       [510, 263],
     ]);
-    assert.deepEqual(await p.evaluate(() => presses), []);
-    console.log('Opening: larger P2 fed P1 twice after respawn and stopped at the reserve.');
+    assert.deepEqual(await mate.evaluate(() => presses), []);
+    console.log(
+      'Linked P1 double and return pass in ' + Math.round(shots[1][2] - shots[1][0]) + ' ms.',
+    );
     await p.keyboard.press('F8');
     await auto(mate, false);
     await auto(p, false);
@@ -254,6 +358,28 @@ async function run() {
     );
     await p.keyboard.press('F8');
     await auto(mate, false);
+    await Promise.all([p, mate].map((page) => page.evaluate(() => window.prepareFeed())));
+    await mate.evaluate(() => (document.getElementById('kEject').textContent = 'Q'));
+    await delay(350);
+    await button(mate, 'toggle').click();
+    await auto(mate, true);
+    await delay(650);
+    assert.deepEqual(await mate.evaluate(() => [feeds, presses]), [[], []]);
+    await mate.evaluate(() => (document.getElementById('kEject').textContent = 'W'));
+    await mate.waitForFunction(() => presses.length > 0, null, { timeout: 5500, polling: 50 });
+    await p.keyboard.press('F8');
+    await auto(mate, false);
+    assert.deepEqual(await mate.evaluate(() => [feeds, releases, presses]), [
+      [
+        [510, 263],
+        [510, 263],
+        [510, 263],
+      ],
+      3,
+      [[510, 263]],
+    ]);
+    assert.deepEqual(await p.evaluate(() => [feeds, presses]), [[], []]);
+    console.log('P2 respected the rebound key, then sent W three times and Space to manual P1.');
     await mate.evaluate(() => (document.querySelector('#pServer span').textContent = 'Another'));
     await map.filter({ hasText: '2 views' }).waitFor({ state: 'hidden' });
     console.log(
@@ -271,6 +397,27 @@ async function run() {
     await p.keyboard.press('F2');
     await auto(p, false);
     await auto(next, true);
+    const system = (message) =>
+      next.evaluate((text) => {
+        const row = document.querySelector('#chat-container tbody').insertRow();
+        row.insertCell().textContent = text;
+      }, message);
+    await system('[All] player: [System] You will be kicked for being idle in 1 minute.');
+    await delay(200);
+    assert.doesNotMatch(await bar.locator('output').innerText(), /Idle warning/);
+    await system('[System] You will be kicked for being idle in 1 minute.');
+    await bar.locator('output').filter({ hasText: 'P2 · Idle warning' }).waitFor();
+    await next.evaluate(() => (window.sim.readyState = 3));
+    await auto(next, false);
+    await system(
+      '[System] You have been disconnected from the server. Reason: Kicked for being idle too long (1008)',
+    );
+    await bar
+      .locator('output')
+      .filter({ hasText: 'P2 · Disconnected · game reported inactivity' })
+      .waitFor();
+    assert(await button(next, 'toggle').isDisabled());
+    console.log('P1 saw the simulated system warning. P2 released Auto after the socket closed.');
     await next.close();
     await p.keyboard.press('F2');
     await auto(p, true);

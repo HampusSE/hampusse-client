@@ -234,3 +234,62 @@ test('a brief P1 count mismatch permits P2 steering only in a fresh confirmed pa
   peer.selfOwnerId = 7;
   assert(!steeringGrace(b, a, 1580));
 });
+
+test('a teammate follows visible host fragments during a delayed mass split update without firing', () => {
+  const a = view(0, 0, false),
+    b = view(1, 250);
+  b.teammate = true;
+  const peer = a.tracker.radarSnapshot;
+  peer.inParty = b.tracker.radarSnapshot.inParty = true;
+  assert(squad(b, [a, b], 1000).team.partyConfirmed);
+  peer.count = 128;
+  b.tracker.store.read().cells.push(piece(12, 5, 50, 1), piece(13, -160, 80, 1));
+  const result = squad(b, [a, b], 1040);
+  assert(result.uncertain && result.team.movementOnly);
+  assert(!result.team.passOnly);
+  const move = formation(result.team, { reason: 'Exploring' }, []);
+  assert(move.catching);
+  assert(move.direction.x < 0);
+  peer.partyHash = 'different';
+  assert.equal(squad(b, [a, b], 1050).team, null);
+});
+
+test('split reads survive simultaneous losses and expire each wave independently', () => {
+  const reads = new SplitReads();
+  reads.update([piece(1, 0, 100), piece(2, 980, 42)], 1000);
+  const a = [piece(1, 0, 71), piece(3, 120, 71)];
+  assert.deepEqual([...reads.update(a, 1050).get(2).pieces], [1, 3]);
+  const b = [a[0], piece(3, 120, 50), piece(4, 240, 50)];
+  reads.update(a, 1220);
+  assert.deepEqual([...reads.update(b, 1300).get(2).pieces], [1, 3, 4]);
+  assert.deepEqual([...reads.update(b, 1500).get(2).pieces], [3, 4]);
+  assert.equal(reads.update([a[0], piece(3, 120, 71)], 1600).size, 0);
+});
+test('a replaced or protected parent cannot create a counter window', () => {
+  for (const change of [
+    (p) => (p.x = 550),
+    (p) => (p.protected = true),
+    (p) => (p.serverId = null),
+  ]) {
+    const reads = new SplitReads();
+    reads.update([piece(1, 0, 100)], 1000);
+    const parent = piece(1, 0, 70);
+    change(parent);
+    assert.equal(reads.update([parent, piece(3, 120, 70)], 1070).size, 0);
+  }
+});
+
+test('radar motion is per view and expires on a split, owner change, or last-known marker', () => {
+  const { RadarStore } = require('../extension/tracking/radar-store.mjs');
+  const radar = new RadarStore();
+  const send = (at, c) => {
+    radar.update(1, { observedAt: at, lobby: 'test', cells: c ? [c] : [] }, at);
+    return radar.read(1, true, at).cells[0];
+  };
+  assert(!send(1000, piece(1, 0, 500)).motion);
+  assert.deepEqual(send(1050, piece(1, 25, 500)).motion, { vx: 500, vy: 0 });
+  assert(!send(1100, piece(1, 40, 350)).motion);
+  assert(!send(1150, piece(1, 70, 350, 3)).motion);
+  assert(send(1200, piece(1, 90, 350, 3)).motion);
+  assert(!send(1250, null).motion);
+});

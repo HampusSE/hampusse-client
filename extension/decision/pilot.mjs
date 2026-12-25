@@ -3,7 +3,7 @@ import { handoff } from './handoff.mjs';
 import { SplitReads, intercept } from './bursts.mjs';
 import { formation, holdingForPartner } from './team.mjs';
 import { readMode } from './mode.mjs';
-import { assess, SplitGate } from './target.mjs';
+import { assess, clearRead, counterLine, SplitGate } from './target.mjs';
 
 const wait = (reason) => ({ action: 'wait', reason });
 const mass = (pieces) => pieces.reduce((total, p) => total + p.radius ** 2, 0);
@@ -95,7 +95,8 @@ function hazards(own, others, objects, caution) {
       const buffer = (o.radius + p.radius * (o.isPlayer ? 0.5 : 1) + extra) * caution;
       const vx = (o.vx || 0) * 0.32,
         vy = (o.vy || 0) * 0.32;
-      const gap = Math.min(Math.hypot(x, y), Math.hypot(x + vx, y + vy)) - buffer;
+      const at = Math.max(0, Math.min(1, -(x * vx + y * vy) / (vx ** 2 + vy ** 2 || 1)));
+      const gap = Math.hypot(x + vx * at, y + vy * at) - buffer;
       if (gap < 3 * p.radius + o.radius)
         nearby.push({ x, y, vx, vy, buffer, r: p.radius, gap, player: !!o.isPlayer });
     }
@@ -103,7 +104,20 @@ function hazards(own, others, objects, caution) {
   return nearby;
 }
 
-function route(own, nearby, bounds, wanted, previous) {
+function route(own, nearby, bounds, wanted, previous, catching = false) {
+  if (catching) {
+    // Avoid actual collisions, not the full speculative enemy split radius
+    // while moving underneath our returning player.
+    nearby = nearby.filter((o) => o.gap < o.r * 0.15 && o.x * wanted.x + o.y * wanted.y > 0);
+    if (
+      !nearby.length &&
+      (!bounds ||
+        own.every(
+          (p) => edges({ x: p.x + p.radius * wanted.x, y: p.y + p.radius * wanted.y }, bounds) > 0,
+        ))
+    )
+      return { direction: wanted, danger: false, wall: false };
+  }
   let best = -Infinity,
     choice = wanted;
   // A stationary obstacle affects the route, but only an imminent collision
@@ -113,9 +127,12 @@ function route(own, nearby, bounds, wanted, previous) {
   // A clear path needs no angular sampling.
   if (!nearby.length && (!bounds || own.every((p) => edges(p, bounds) > p.radius * 3.5)))
     return { direction: wanted, danger: false, wall: false };
-  for (let i = 0; i < 32; i++) {
+  // Preserve the requested braking speed. Sampling unit directions only
+  // used to send a waiting catcher into a full-speed orbit.
+  const speed = danger || wall ? 1 : Math.min(1, Math.hypot(wanted.x, wanted.y));
+  for (let i = -1; i < 32; i++) {
     const angle = (i * Math.PI) / 16,
-      dir = { x: Math.cos(angle), y: Math.sin(angle) };
+      dir = i === -1 ? wanted : { x: Math.cos(angle) * speed, y: Math.sin(angle) * speed };
     let score = dot(dir, wanted) + (previous ? dot(dir, previous) * 0.18 : 0);
     let worst = 0;
     let totalRisk = 0;
@@ -152,10 +169,10 @@ function objective(own, others, f, rules, previousTarget, now, recover, blocked)
     x: 0,
     y: 0,
   });
-  // At the cap a stretched line can't split again. Steer the heavy end
-  // into a nearby catch while the tail follows, instead of parking to merge.
+  // A nearly full string cannot safely double again. Drive the heavy
+  // end into a nearby catch while the tail follows.
   if (
-    f.count === f.limit &&
+    f.count >= f.limit * 0.85 &&
     f.count >= 8 &&
     rules.attack &&
     largest.radius ** 2 >= mass(own) * 0.55
@@ -200,7 +217,7 @@ function objective(own, others, f, rules, previousTarget, now, recover, blocked)
     goal = null;
   if (rules.hunt)
     for (const t of others) {
-      if (blocked.has(t.ownerId)) continue;
+      if (!t.ownerId || !t.serverId || t.protected || blocked.has(t.ownerId)) continue;
       const x = t.x + (t.vx || 0) * 0.28,
         y = t.y + (t.vy || 0) * 0.28;
       const dist = Math.hypot(x - largest.x, y - largest.y);
@@ -247,6 +264,42 @@ function objective(own, others, f, rules, previousTarget, now, recover, blocked)
   return { reason: 'Exploring', direction: { x: Math.cos(theta), y: Math.sin(theta) } };
 }
 
+// A full 256-way split can make the cross product too expensive to
+// evaluate every tick. Use the heaviest pieces and the outer rim for
+// steering only. A reduced view must never authorize a key press.
+function crowdedRoute(own, other, f, rules, team, blocked, previous, now) {
+  const heavy = own.slice().sort((a, b) => b.radius - a.radius);
+  const head = heavy[0];
+  const rim = new Map();
+  for (const p of own) {
+    const dx = p.x - head.x,
+      dy = p.y - head.y;
+    const bin = Math.round((Math.atan2(dy, dx) * 8) / Math.PI);
+    const reach = Math.hypot(dx, dy) + p.radius;
+    if (reach > (rim.get(bin)?.reach || 0)) rim.set(bin, { p, reach });
+  }
+  const sample = [...new Set([...heavy.slice(0, 4), ...Array.from(rim.values(), (v) => v.p)])];
+  const close = hazards(sample, other, f.obstacles, rules.caution);
+  let risks = close;
+  if (close.length > 256) {
+    // Retain the tightest crossing from each angle, including fast cells
+    // whose current position alone would put them behind another threat.
+    const sectors = new Map();
+    for (const o of close) {
+      const angle = Math.round((Math.atan2(o.y, o.x) * 16) / Math.PI);
+      const moving = Math.round((Math.atan2(o.vy, o.vx) * 3) / Math.PI);
+      const k = angle * 10 + moving;
+      const prev = sectors.get(k);
+      if (!prev || o.gap / o.r < prev.gap / prev.r) sectors.set(k, o);
+    }
+    risks = [...sectors.values()];
+  }
+  const base = objective(own, other, f, rules, null, now, false, blocked);
+  const goal = formation(team, base, other);
+  const path = route(own, risks, f.bounds, goal.direction, previous, goal.catching);
+  return { path, goal };
+}
+
 class Pilot {
   constructor() {
     this.reset();
@@ -268,13 +321,17 @@ class Pilot {
     this.passCount = 0;
     this.passUntil = 0;
     this.lastPassAt = 0;
+    this.lastRelay = null;
+    this.feed = null;
     this.lastTransfer = null;
+    this.burst = null;
     this.lastAttackAt = 0;
     this.returnReady = null;
     this.manualFeed = null;
     this.chase = null;
   }
   suspend() {
+    this.burst = null;
     this.gate.reset();
     this.returnReady = null;
     this.manualFeed = null;
@@ -285,9 +342,26 @@ class Pilot {
     this.lastPeerPacket = 0;
   }
   sent(decision, now) {
-    this.gate.fired(decision.cooldown, now, decision.outcome.turn?.rapid);
+    this.gate.fired(decision.cooldown, now, decision.outcome.turn?.rapid || !!decision.outcome.run);
     this.returnReady = null;
+    this.burst = null;
     if (decision.retrySpawn) return;
+    if (decision.eject) {
+      const o = decision.outcome;
+      this.feed ??= {
+        key: o.turn.key,
+        receiver: o.receiverId,
+        start: o.received,
+        received: o.received,
+        sent: 0,
+        since: now,
+      };
+      this.feed.sent++;
+      this.feed.packet = o.packet;
+      this.feed.peerPacket = o.peerPacket;
+      return;
+    }
+    this.feed = null;
     this.pending = { ...decision.outcome, at: now };
     if (decision.pass) this.passCount++;
     else this.lastAttackAt = now;
@@ -304,6 +378,16 @@ class Pilot {
       return;
     }
     if (age < (p.turn?.rapid ? 45 : quick ? 100 : 750)) return;
+    const waves = p.waves || 1;
+    const expected = p.count * 2 ** waves;
+    // Do not turn the first intermediate update of an 8x into another 8x.
+    if (
+      waves > 1 &&
+      age < 260 &&
+      own.length < expected &&
+      own.some((c) => c.radius > (p.largest / Math.sqrt(2 ** waves)) * 1.12)
+    )
+      return;
     const sameReceiver =
       team?.partyConfirmed &&
       team.ally === p.owner &&
@@ -314,22 +398,34 @@ class Pilot {
       (team?.turn?.key === p.turn.key &&
         f.networkAt > p.packet &&
         team.partner?.networkAt > p.peerPacket);
-    // A verified increase in our pieces is progress, not a confirmed catch.
-    // Re-evaluate the whole lane before sending another Space.
+    // Some new pieces can land before the next packet. Account for the mass
+    // left with P2 and the part that P1 actually caught.
+    const left = mass(own);
+    const gain = sameReceiver ? team.lead.radius ** 2 - p.received : 0;
+    const grew = own.length > p.count && left >= p.mass * 0.85;
+    const caught = gain > p.mass * 0.05 && left < p.mass * 0.95 && gain >= (p.mass - left) * 0.8;
     if (
       p.turn?.rapid &&
       sameReceiver &&
       fresh &&
       age < 600 &&
-      state.ownershipVerified &&
-      !team.movementOnly &&
+      ((state.ownershipVerified && !team.movementOnly) || team.passOnly) &&
       !f.allyUncertain &&
-      own.length > p.count &&
-      own.length <= 2 * p.count &&
+      own.length <= expected &&
       Math.max(...own.map((c) => c.radius)) < p.largest * 0.83 &&
-      mass(own) >= p.mass * 0.85 &&
-      mass(own) <= p.mass * 1.12
+      (grew || caught) &&
+      left <= p.mass * 1.12
     ) {
+      if (caught) {
+        this.lastPassAt = now;
+        this.lastRelay = p.turn.relay ? p.turn.key : null;
+      }
+      this.burst = {
+        key: p.turn.key,
+        receiver: p.receiverId,
+        at: now,
+        until: now + (Math.max(...own.map((c) => c.radius)) < 32 ? 1150 : 200),
+      };
       this.pending = null;
       this.recoverUntil = now;
       this.gate.reset();
@@ -347,6 +443,7 @@ class Pilot {
       team.lead.radius ** 2 >= p.received + p.mass * 0.3;
     if (landed) {
       this.lastPassAt = now;
+      this.lastRelay = p.turn?.relay ? p.turn.key : null;
       if (quick) this.recoverUntil = now;
       if (quick)
         this.lastTransfer = {
@@ -374,7 +471,7 @@ class Pilot {
     }
     const own = state.cells.filter((c) => c.isSelf),
       other = state.cells.filter((c) => !c.isSelf && !allies.includes(c.ownerId));
-    if (own.length !== f.count || own.length * (other.length + f.obstacles.length) > 45000) {
+    if (own.length !== f.count) {
       this.suspend();
       return wait('Checking cells');
     }
@@ -395,20 +492,55 @@ class Pilot {
       this.count = f.count;
       this.recoverUntil = now + 500;
     }
+    for (const [id, until] of this.blocked) if (now >= until) this.blocked.delete(id);
+    if (own.length * (other.length + f.obstacles.length) > 45000) {
+      this.gate.reset();
+      this.burst = null;
+      this.target = null;
+      this.chase = null;
+      const { path, goal } = crowdedRoute(own, other, f, r, team, this.blocked, this.previous, now);
+      this.previous = path.direction;
+      return {
+        action: 'move',
+        urgent: path.danger || path.wall,
+        reason: path.danger ? 'Escaping' : path.wall ? 'Avoiding edge' : goal.reason,
+        aim: projectedAim(path.direction, f),
+      };
+    }
+    if (
+      this.burst &&
+      (now > this.burst.until ||
+        !team?.turn?.rapid ||
+        this.burst.key !== team.turn.key ||
+        this.burst.receiver !== team.lead.serverId ||
+        team.partner.count !== 1 ||
+        (team.movementOnly && !team.passOnly) ||
+        f.allyUncertain)
+    )
+      this.burst = null;
+    if (
+      this.feed &&
+      team &&
+      (team.turn?.key !== this.feed.key ||
+        team.partner?.count !== 1 ||
+        team.lead.serverId !== this.feed.receiver ||
+        own.length !== 1)
+    )
+      this.feed = null;
     if (this.pending?.received) {
       this.checkPass(team, state, f, own, now);
-      if (this.lastPassAt === now) return wait('Pass confirmed');
+      if (this.lastPassAt === now && !this.burst) return wait('Pass confirmed');
     } else if (
       this.pending &&
       mode.name === 'Beta2' &&
       team?.partyConfirmed &&
       team.turn?.key &&
       team.turn.key === this.pending.turnKey &&
-      !team.movementOnly &&
+      (!team.movementOnly || team.passOnly) &&
       !f.allyUncertain &&
-      state.ownershipVerified &&
+      clearRead(state, f) &&
       f.networkAt > this.pending.packet &&
-      now - this.pending.at >= 180 &&
+      now - this.pending.at >= (this.pending.run ? 50 : 180) &&
       now - this.pending.at < 750 &&
       own.length > this.pending.count &&
       mass(own) >= this.pending.mass + this.pending.reward * 0.75 &&
@@ -416,6 +548,7 @@ class Pilot {
     ) {
       // A confirmed catch can be passed back before the normal shot cooldown.
       // Keep that cooldown for attacks so one catch can't start a blind chain.
+      if (this.pending.run) this.recoverUntil = now;
       this.returnReady = team.turn.key;
       this.misses = 0;
       this.pending = null;
@@ -427,9 +560,11 @@ class Pilot {
       } else this.misses = 0;
       this.pending = null;
     }
-    for (const [id, until] of this.blocked) if (now >= until) this.blocked.delete(id);
     // Unknown opponents can still be obstacles, but never attack targets.
-    if (!state.ownershipVerified || team?.movementOnly) {
+    const attackReady = team
+      ? team.localAttack || (state.ownershipVerified && !team.movementOnly)
+      : clearRead(state, f);
+    if (!attackReady && !team?.passOnly) {
       this.gate.reset();
       this.target = null;
       this.chase = null;
@@ -438,12 +573,15 @@ class Pilot {
         objective(own, [], f, r, null, now, now < this.recoverUntil, this.blocked),
         [],
       );
+      if (team?.teammate && goal.reason === 'Holding for pass')
+        goal.reason = f.background ? 'Show P2 to split' : 'Verifying pieces';
       const path = route(
         own,
         hazards(own, other, f.obstacles, r.caution),
         f.bounds,
         goal.direction,
         this.previous,
+        goal.catching,
       );
       this.previous = path.direction;
       return {
@@ -453,7 +591,7 @@ class Pilot {
         aim: projectedAim(path.direction, f),
       };
     }
-    const retry = !this.pending && distantSpawn(team, state, f, now);
+    const retry = !this.pending && !team?.passOnly && distantSpawn(team, state, f, now);
     if (retry) {
       const move = { ...retry, action: 'move' };
       if (
@@ -473,6 +611,7 @@ class Pilot {
     if (
       team?.partyConfirmed &&
       team.partner?.incoming &&
+      !team.turn?.run &&
       own.length === 1 &&
       !f.allyUncertain &&
       !nearby.some((o) => o.gap < o.r) &&
@@ -490,7 +629,14 @@ class Pilot {
           sent: mass(team.pieces),
         };
       this.gate.reset();
-      return { action: 'move', reason: 'Receiving mass', aim: projectedAim({ x: 0, y: 0 }, f) };
+      const meet = team.turn?.meet || { x: 0, y: 0 };
+      const direction = route(own, nearby, f.bounds, meet, this.previous, true).direction;
+      return {
+        action: 'move',
+        reason: 'Receiving mass',
+        precise: true,
+        aim: projectedAim(direction, f),
+      };
     }
     if (
       this.pending?.turn &&
@@ -501,7 +647,7 @@ class Pilot {
     ) {
       return { action: 'move', reason: 'Checking pass', aim: projectedAim({ x: 0, y: 0 }, f) };
     }
-    const openings = intercept(own, other, bursts, this.blocked, team);
+    const openings = bursts.size ? intercept(own, other, bursts, this.blocked, team) : null;
     // Don't follow a faster player around the map while losing ground.
     const pursued = other.find((c) => c.serverId === this.target);
     if (pursued && this.chase?.id === pursued.serverId && now - this.chase.at >= 1600) {
@@ -527,17 +673,26 @@ class Pilot {
       // the normal path checks, but don't chase someone across the map.
       goal = { reason: 'Waiting for P1', direction: { x: 0, y: 0 } };
     }
+    let passBlock;
     const earlyReturn =
       team?.turn?.phase === 'return' &&
       this.returnReady === team.turn.key &&
-      now - this.lastAttackAt >= 300;
+      now - this.lastAttackAt >= (team.turn.relay ? 50 : 300);
     if (
       team &&
       !this.pending &&
       now >= this.passUntil &&
-      (now >= Math.max(this.gate.until, this.recoverUntil) || earlyReturn)
+      ((now >= this.recoverUntil && (this.feed || now >= this.gate.until)) || earlyReturn)
     ) {
-      const pass = handoff(team, state, f);
+      const pass = handoff(
+        team,
+        state,
+        f,
+        (reason) => {
+          passBlock = reason;
+        },
+        !!this.burst,
+      );
       if (pass) {
         if (pass.action === 'move') {
           this.gate.reset();
@@ -545,18 +700,56 @@ class Pilot {
         }
         const aim = { ...pass, action: 'move' };
 
+        const recipient = team.turn?.feedingHost ? 'P1' : 'P2';
+        const feed = this.feed;
+        if (feed) {
+          const o = pass.outcome;
+          // Wait for growth on the receiving side before committing the split.
+          if (o.packet <= feed.packet || o.peerPacket <= feed.peerPacket) return aim;
+          if (o.received > feed.received * 1.002) {
+            feed.received = o.received;
+            feed.since = now;
+            feed.sent = 0;
+          }
+          if ((pass.eject && feed.sent >= 5) || (!pass.eject && feed.received === feed.start)) {
+            this.gate.reset();
+            aim.reason =
+              now - feed.since < 1200
+                ? 'Checking ' + recipient + ' gain'
+                : 'Feed paused · no ' + recipient + ' gain';
+            return aim;
+          }
+          if (now < this.gate.until) return aim;
+        }
         if (this.gate.key !== pass.key) this.gate.reset();
         if (f.networkAt <= this.lastNetwork) return aim;
         if (team.turn && team.partner.networkAt <= this.lastPeerPacket) return aim;
         this.lastNetwork = f.networkAt;
         this.lastPeerPacket = team.partner.networkAt || 0;
-        if (!this.gate.observe(pass, state.observedAt, pass.confirmations, now, earlyReturn))
+        // A confirmed wave already supplies the second observation. The driver
+        // still rechecks the party, lane, current aim and both owners before keydown.
+        const continuing =
+          this.burst && now - this.burst.at <= 200 && pass.outcome.turn?.rapid && !pass.eject;
+        if (
+          !continuing &&
+          !this.gate.observe(pass, state.observedAt, pass.confirmations, now, earlyReturn)
+        )
           return aim;
-        return { ...pass, action: 'split', reason: 'Passing mass' };
+        return pass.eject
+          ? { ...pass, action: 'eject', reason: 'Feeding ' + recipient }
+          : { ...pass, action: 'split', reason: 'Passing mass' };
       }
     }
+    if (now >= this.gate.until) this.burst = null;
     if (r.hunt) goal = formation(team, goal, other);
     else if (team) goal = formation(team, goal, []);
+    if (goal.reason === 'Holding for pass') {
+      if (!team.partyConfirmed) goal.reason = 'Waiting for party';
+      else if (team.partner?.busy) goal.reason = 'P1 busy';
+      else if (passBlock) goal.reason = passBlock;
+      else if (this.pending) goal.reason = 'Checking pass';
+      else if (now < this.passUntil) goal.reason = 'Pass unconfirmed';
+    }
     if (goal.serverId && goal.serverId !== this.chase?.id) {
       const t = other.find((c) => c.serverId === goal.serverId);
       this.chase = {
@@ -565,7 +758,7 @@ class Pilot {
         gap: Math.min(...own.map((p) => Math.hypot(t.x - p.x, t.y - p.y) - p.radius - t.radius)),
       };
     } else if (!goal.serverId) this.chase = null;
-    const path = route(own, nearby, f.bounds, goal.direction, this.previous);
+    const path = route(own, nearby, f.bounds, goal.direction, this.previous, goal.catching);
     if (goal.reason === 'Regrouping' && !path.danger && !path.wall) path.direction = { x: 0, y: 0 };
     this.previous = path.direction;
     this.target = goal.serverId;
@@ -576,18 +769,31 @@ class Pilot {
       aim: projectedAim(path.direction, f),
       targetId: path.danger ? null : goal.targetId,
     };
+    const run = !team?.support && team?.turn?.run;
+    const continuing =
+      run?.follow &&
+      this.pending?.run &&
+      team.turn.key === this.pending.turnKey &&
+      this.pending.target === run.target &&
+      this.pending.owner === run.owner;
     if (
-      stretched ||
+      (!run && stretched) ||
+      team?.passOnly ||
       holdingForPartner(team) ||
-      ['Spacing', 'Rejoining', 'Regrouping', 'Meeting donor', 'Setting up pass'].includes(
-        goal.reason,
-      ) ||
-      path.danger ||
-      path.wall ||
+      (run &&
+        (!team.partyConfirmed ||
+          team.partner.busy ||
+          team.partner.disrupted ||
+          team.partner.recovering ||
+          (run.follow && !continuing))) ||
+      (!run &&
+        ['Spacing', 'Rejoining', 'Regrouping', 'Meeting donor', 'Setting up pass'].includes(
+          goal.reason,
+        )) ||
+      ((!run || !team?.partyConfirmed) && (path.danger || path.wall)) ||
       !r.attack ||
       now < this.gate.until ||
-      this.pending ||
-      now < this.recoverUntil ||
+      (!continuing && (this.pending || now < this.recoverUntil)) ||
       f.disrupted ||
       f.allyUncertain ||
       (f.uncertain && !team?.partyConfirmed) ||
@@ -596,13 +802,28 @@ class Pilot {
       this.gate.reset();
       return steer;
     }
-    const plan = assess(
+    let plan = assess(
       state,
       f,
-      { ...r, reach: r.reach - this.misses * 0.12, blocked: this.blocked, bursts, team },
+      {
+        ...r,
+        reach: r.reach - this.misses * 0.12,
+        blocked: this.blocked,
+        bursts,
+        team,
+        sweep: mode.name === 'Beta2',
+        ...(run && {
+          run,
+          reach: run.reach,
+          eatMarginRatio: run.margin,
+          marginGrowthPerExtraCell: 0,
+        }),
+      },
       now,
       allies,
     );
+    if (mode.name === 'Beta2' && !team && !allies.length && !this.misses)
+      plan = counterLine(state, f, r, bursts, this.blocked, now, plan);
     if (plan.action !== 'candidate') {
       this.gate.reset();
       return steer;
@@ -624,15 +845,36 @@ class Pilot {
       return aim;
     }
     this.lastNetwork = f.networkAt;
-    if (!this.gate.observe(plan, state.observedAt, plan.burst ? 2 : r.confirmations, now))
+    if (
+      !continuing &&
+      !this.gate.observe(
+        plan,
+        state.observedAt,
+        plan.sweep ? 3 : plan.burst ? 2 : r.confirmations,
+        now,
+      )
+    )
       return aim;
     return {
       ...aim,
       action: 'split',
-      reason: 'Splitting',
+      line: plan.line,
+      sweep: !!plan.sweep,
+      counter: !!plan.burst,
+      privateParty: !!run && team.privateParty,
+      reason: run ? 'Attack · ' + run.hops + ' left' : plan.sweep ? 'Sweeping line' : 'Splitting',
       key: plan.key,
-      cooldown: r.cooldown + this.misses * 350,
+      cooldown: run ? 55 : r.cooldown + this.misses * 350,
       outcome: {
+        nativeWaves: plan.nativeWaves,
+        run: run
+          ? {
+              left: run.hops - 1,
+              afterCatch: run.afterCatch,
+              peerPacket: team.partner.networkAt,
+              radius: team.local.radius,
+            }
+          : undefined,
         mass: mass(own),
         owner: target.ownerId,
         target: target.serverId,

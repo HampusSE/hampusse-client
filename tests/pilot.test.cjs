@@ -295,3 +295,112 @@ test('missing movement confirmation cancels a split and requires another read', 
   }
   assert.deepEqual(inputs, [false, true, false]);
 });
+
+test('solo Beta2 counters a fresh cluster with a bound triple, but skips a blocked or unbound shot', () => {
+  for (const mode of ['clear', 'blocked', 'unbound', 'scattered']) {
+    const g = scene();
+    g.frame.splitKeys = { 1: 'SPACE', 3: mode === 'unbound' ? null : 'R' };
+    const parent = g.cells[1];
+    parent.x = 430;
+    parent.radius = 56;
+    g.step();
+    g.step();
+    g.cells[1] = { ...parent, radius: 28 };
+    for (const [id, x] of [
+      [3, 402],
+      [4, 454],
+      [5, 470],
+    ]) {
+      const c = player(id, x, mode === 'scattered' ? 115 * (id - 2) : 0, 28);
+      c.ownerId = parent.ownerId;
+      g.cells.push(c);
+    }
+    if (mode === 'blocked') g.frame.obstacles = [{ id: 109, x: 280, y: 0, radius: 36 }];
+    g.step(50);
+    const shot = g.step(50);
+    if (mode === 'clear') {
+      assert.equal(shot.action, 'split', shot.reason);
+      assert.equal(shot.outcome.nativeWaves, 3);
+    } else assert.notEqual(shot.action, 'split', mode);
+  }
+});
+
+test('solo can take a profitable three-contact line without a fresh split, after three observations', () => {
+  for (const option of [
+    'clear',
+    'sparse',
+    'protected',
+    'crossing',
+    'cap',
+    'ping',
+    'conflict',
+    'scattering',
+  ]) {
+    const g = scene();
+    g.frame.splitKeys = { 1: 'SPACE', 2: 'Q' };
+    g.cells.splice(1, 1, player(21, 253, 0, 31), player(22, 308, 2, 31), player(23, 365, -1, 31));
+    if (option === 'sparse') g.cells.pop();
+    if (option === 'protected') g.cells[2].protected = true;
+    if (option === 'crossing') g.cells.push({ ...player(53, -80, 250, 70), vy: -3200 });
+    if (option === 'cap') g.frame.limit = 2;
+    if (option === 'ping') g.frame.ping = 170;
+    if (option === 'conflict') g.frame.splitKeys[3] = 'Q';
+    if (option === 'scattering') g.cells[2].vy = 330;
+    for (let i = 0; i < 3; i++) assert.notEqual(g.step(45).action, 'split');
+    const shot = g.step(45);
+    assert.equal(shot.action === 'split', option === 'clear', option);
+    if (option === 'clear') {
+      assert.equal(shot.outcome.nativeWaves, 2);
+      assert.equal(shot.sweep, true);
+    }
+  }
+});
+
+test('activity shows an input separately from the next observed change and clears on stop', () => {
+  const driver = new Driver(
+    {},
+    {},
+    () => true,
+    () => {},
+  );
+  driver.recent = [{ label: 'R ×8', pass: true, at: 1000, packet: 990, count: 1, peak: 1 }];
+  const f = { networkAt: 990, ownershipVerified: true, count: 8 };
+  driver.observeResult(f, 1030);
+  assert.equal(driver.history(1030)[0].result, 'Sent');
+  driver.observeResult({ ...f, networkAt: 1020 }, 1050);
+  assert.equal(driver.history(1050)[0].result, '1 → 8 pieces');
+  driver.pilot.lastPassAt = 1090;
+  driver.observeResult({ ...f, networkAt: 1090 }, 1100);
+  assert.equal(driver.history(1100)[0].result, 'Pass caught');
+  driver.recent.unshift({ label: 'W', at: 1150, eject: true, packet: 1090 });
+  assert.equal(driver.history(2500)[0].result, 'Unconfirmed');
+  driver.pause(true);
+  assert.deepEqual(driver.history(), []);
+});
+
+test('221 of 256 pieces in a crowded field keep steering without authorizing a split', () => {
+  const g = scene('Megasplit');
+  g.frame.limit = 256;
+  g.frame.count = 221;
+  g.cells[0].radius = 240;
+  g.cells[1].x = 390;
+  g.cells[1].radius = 90;
+  for (let n = 0; n < 220; n++) {
+    g.cells.push(
+      player(10 + n, -300 - n * 3, (n % 8) * 8, 9, true),
+      player(800 + n, 1800 + n * 4, 600, 36),
+    );
+  }
+  g.step();
+  let move = g.step();
+  assert.equal(move.action, 'move');
+  assert.equal(move.reason, 'Driving forward');
+  assert(move.aim.x > 500);
+  g.cells.push(player(3000, 350, 0, 320));
+  move = g.step();
+  assert.equal(move.action, 'move');
+  assert.equal(move.reason, 'Escaping');
+  assert(move.aim.x < 500);
+  g.frame.count--;
+  assert.equal(g.step().action, 'wait');
+});

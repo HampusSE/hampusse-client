@@ -136,6 +136,12 @@ function control(action) {
 }
 function showMatch({ radar, ...data }) {
   linked = !!data.linked;
+  const currentChat = linked && document.querySelector('#chat-container,.chat-table');
+  if (currentChat !== chatRoot) {
+    notices.disconnect();
+    chatRoot = currentChat;
+    if (chatRoot) notices.observe(chatRoot, { childList: true, subtree: true });
+  }
   latest = data;
   dock?.match(data);
 }
@@ -170,10 +176,12 @@ document.addEventListener(
 function showDock(views, self) {
   clearTimeout(expiry);
   if (!mounted || !views?.length) {
-    dock?.host.remove();
+    dock?.remove();
     dock = null;
     latest = null;
     linked = false;
+    notices.disconnect();
+    chatRoot = null;
     steering.set(false);
     return;
   }
@@ -186,6 +194,31 @@ function showDock(views, self) {
   dock.tabs(views, self);
   expiry = setTimeout(() => showDock([], 0), 4000);
 }
+// Beta2 reports idle warnings in system chat, sometimes after the socket closes.
+// Only pass the type of notice to the worker, never chat text.
+let chatRoot = null;
+const notices = new MutationObserver((changes) => {
+  if (!linked) return;
+  for (const change of changes) {
+    if (!change.addedNodes.length) continue;
+    for (const node of change.addedNodes) {
+      const row = node.closest?.('tr') || change.target.closest('tr') || node;
+      const message = row.textContent?.trim().replace(/\s+/g, ' ');
+      if (
+        /^\[System\]\s*You will be kicked for being idle in \d+ (?:minute|second)s?\.?$/i.test(
+          message,
+        )
+      )
+        control('idleWarning');
+      if (
+        /^\[System\]\s*You have been disconnected from the server\. Reason: Kicked for being idle too long(?: \(1008\))?$/i.test(
+          message,
+        )
+      )
+        control('idleClosed');
+    }
+  }
+});
 const observer = new MutationObserver(mount);
 observer.observe(document.documentElement, { childList: true, subtree: true });
 mount();

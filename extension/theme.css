@@ -1,11 +1,11 @@
 @scope (html.hse-theme) {
   /* Keep the game's inputs and handlers. Only the presentation changes. */
   :scope {
-    --hse-bg: #141713;
-    --hse-panel: #1c201a;
-    --hse-border: #3a4034;
-    --hse-accent: #e2ee78;
-    --hse-fg: #f1f3eb;
+    --hse-bg: #181a20;
+    --hse-panel: #202229;
+    --hse-border: #ffffff20;
+    --hse-accent: #def78b;
+    --hse-fg: #f5f6fa;
   }
   #main.main {
     position: fixed !important;
@@ -18,7 +18,7 @@
     padding: clamp(16px, calc((100vh - 690px) / 2), 128px) 18px 22px !important;
     margin: 0 !important;
     background:
-      radial-gradient(ellipse at 38% 30%, #444b293d, transparent 58%), #0e100ee8 !important;
+      radial-gradient(ellipse at 38% 30%, #52608243, transparent 58%), #0c0d11ed !important;
     color: var(--hse-fg) !important;
     font:
       14px 'Segoe UI',
@@ -59,8 +59,10 @@
     background: var(--hse-bg) !important;
     color: var(--hse-fg) !important;
     border: 1px solid var(--hse-border) !important;
-    border-radius: 17px !important;
-    box-shadow: 0 12px 40px #0003 !important;
+    border-radius: 20px !important;
+    box-shadow:
+      0 18px 48px #0004,
+      inset 0 1px #ffffff08 !important;
     box-sizing: border-box !important;
   }
   #main .main-content,
@@ -86,7 +88,7 @@
   }
   #main .main-top {
     position: relative;
-    border-radius: 16px 16px 0 0;
+    border-radius: 19px 19px 0 0;
     display: flex !important;
     flex-direction: column;
     justify-content: center;
@@ -97,12 +99,20 @@
     padding: 0 22px;
     box-sizing: border-box;
     background:
-      radial-gradient(circle at 85% 22%, #edbb6a 0 10px, transparent 11px),
-      radial-gradient(circle at 76% 74%, #c6da84 0 6px, transparent 7px),
-      radial-gradient(circle at 83% 55%, #464c32 0 34px, transparent 35px),
-      radial-gradient(circle at 83% 55%, transparent 0 55px, #3c422b 56px, transparent 57px),
-      radial-gradient(circle at 83% 55%, transparent 0 80px, #383d2b 81px, transparent 82px),
-      linear-gradient(120deg, #20251b, #181c14) !important;
+      radial-gradient(circle at 70% 22%, #d1f87c 0 3px, transparent 4px),
+      radial-gradient(circle at 92% 18%, #d9eaffaa 0 7px, transparent 8px),
+      radial-gradient(circle at 65% 85%, #99c8ff 0 2px, transparent 3px),
+      radial-gradient(
+        circle at 83% 75%,
+        #a9ccff22 0 44px,
+        #d8e9ff59 45px,
+        transparent 46px 67px,
+        #d6e8ff19 68px,
+        transparent 69px
+      ),
+      radial-gradient(circle at 83% 86%, #78a1fa55, transparent 34%),
+      radial-gradient(ellipse at 92% 0%, #dbfc8133, transparent 52%),
+      linear-gradient(120deg, #292c35, #191b22) !important;
   }
   #main .main-top #logo {
     display: none !important;
@@ -113,13 +123,13 @@
       750 48px/1 'Segoe UI',
       sans-serif;
     letter-spacing: -3px;
-    color: #f1f3e8;
+    color: #f7f8fb;
   }
   #main .main-top:after {
-    content: 'HAMPUSSE CLIENT';
-    letter-spacing: 2.2px;
+    content: 'HampusSE Client';
+    letter-spacing: 0.3px;
     font:
-      650 10px 'Segoe UI',
+      600 13px 'Segoe UI',
       sans-serif;
     color: var(--hse-accent);
     margin-top: 11px;
@@ -130,7 +140,7 @@
     bottom: 8px !important;
     top: auto !important;
     left: auto !important;
-    color: #a6ae9b !important;
+    color: #b8bfcc !important;
     font-size: 10px !important;
   }
   #main .main-mid,
@@ -170,13 +180,13 @@
   #main select,
   .popup-panel input:is([type='text'], [type='search']) {
     color: var(--hse-fg) !important;
-    background: #10120f !important;
-    border: 1px solid #414837 !important;
+    background: #101116 !important;
+    border: 1px solid #41454f !important;
     border-radius: 9px !important;
   }
   #main input::placeholder,
   #chat-input::placeholder {
-    color: #929a88 !important;
+    color: #a2a7b5 !important;
   }
   #main input:focus-visible,
   #main select:focus-visible,
@@ -214,10 +224,10 @@
   #main .main-content .gota-menu-btn,
   .popup-panel button.gota-btn,
   #main .server-tab {
-    background: #242920 !important;
-    border: 1px solid #383f32 !important;
+    background: #292c34 !important;
+    border: 1px solid #ffffff19 !important;
     border-radius: 8px !important;
-    color: #dce1d4 !important;
+    color: #e5e7ee !important;
     font: 600 13px 'Segoe UI' !important;
     box-shadow: none !important;
     text-shadow: none !important;
@@ -264,12 +274,12 @@
   #main .main-bottom-links,
   #main .policyLinks {
     font: 12px 'Segoe UI' !important;
-    color: #a1aa94 !important;
+    color: #b5bbc9 !important;
     margin: 6px auto !important;
   }
   #main a,
   .popup-panel a {
-    color: #bdcb9a !important;
+    color: #b6cbeb !important;
   }
   #main #server-tab-container {
     display: flex !important;
@@ -287,25 +297,25 @@
   #main .server-table thead,
   #main .options-table tbody {
     background: transparent !important;
-    color: #dfe3d8 !important;
+    color: #e2e4eb !important;
     font:
       13px 'Segoe UI',
       sans-serif !important;
   }
   #main .server-table th,
   #main .options-table th {
-    color: #acb59e !important;
+    color: #b8bdcb !important;
     text-transform: uppercase;
     letter-spacing: 0.9px;
     font-size: 10px !important;
-    background: #20251d !important;
+    background: #24262f !important;
     padding: 8px 4px !important;
   }
   #main .server-row,
   #main .options-table tr {
     background: transparent !important;
-    border-bottom: 1px solid #282e23 !important;
-    color: #dfe3d8 !important;
+    border-bottom: 1px solid #ffffff0d !important;
+    color: #e2e4eb !important;
     border-radius: 7px;
   }
   #main .server-row {
@@ -318,20 +328,20 @@
   #main .server-selected,
   #main .server-selected:hover {
     box-shadow: inset 3px 0 var(--hse-accent) !important;
-    background: #323b23 !important;
-    color: #ebf69a !important;
+    background: #def78b14 !important;
+    color: #def78b !important;
   }
   #main .server-table td {
-    padding: 5px 7px !important;
+    padding: 7px 8px !important;
     font-variant-numeric: tabular-nums;
   }
   #main *:not(input) {
-    scrollbar-color: #434d37 transparent;
+    scrollbar-color: #4c505c transparent;
     scrollbar-width: thin;
   }
   #chat-panel {
-    background: #121510ed !important;
-    border: 1px solid #393f32 !important;
+    background: #14151bef !important;
+    border: 1px solid #ffffff22 !important;
     border-radius: 14px !important;
     box-shadow: 0 6px 24px #0003 !important;
     overflow: hidden !important;
@@ -343,8 +353,8 @@
   }
   #chat-tab-container,
   #chat-components {
-    background: #1b2019 !important;
-    border-color: #393f32 !important;
+    background: #202229 !important;
+    border-color: #ffffff22 !important;
     box-sizing: border-box;
   }
   #chat-tab-container {
@@ -353,7 +363,7 @@
     gap: 4px;
   }
   #chat-panel .chat-tab {
-    color: #bac2b1 !important;
+    color: #c4c9d5 !important;
     opacity: 1 !important;
     box-shadow: none !important;
     border: 0 !important;
@@ -364,7 +374,7 @@
   }
   #chat-panel .chat-active-tab {
     color: var(--hse-accent) !important;
-    background: #343d24 !important;
+    background: #def78b18 !important;
   }
   #chat-container,
   #chat-container .chat-inner-container {
@@ -374,13 +384,13 @@
   }
   #chat-container .chat-table {
     font: 13px/1.45 'Segoe UI' !important;
-    color: #e3e7df !important;
+    color: #e7e9ef !important;
   }
   #chat-container .chat-name {
     font-weight: 650;
   }
   #chat-panel #chat-input {
-    background: #1b2019 !important;
+    background: #202229 !important;
     color: #ebefe4 !important;
     border: 0 !important;
     box-shadow: none !important;
@@ -392,7 +402,7 @@
     border-color: var(--hse-accent) !important;
   }
   #chat-emote-btn {
-    background-color: #242a1e !important;
+    background-color: #262931 !important;
     border: 0 !important;
   }
   @media (max-width: 770px) {
@@ -452,10 +462,10 @@
   }
 
   #main .server-table tbody {
-    background: #181b16 !important;
+    background: #181a20 !important;
   }
   #main .server-row:nth-child(even):not(.server-selected):not(:hover) {
-    background: #1b1f18 !important;
+    background: #1c1e26 !important;
   }
   #main #server-tab-container,
   #main .server-container,
@@ -489,7 +499,7 @@
     flex: none !important;
   }
   #chat-emote-btn {
-    color: #dce7bf !important;
+    color: #cce2ff !important;
   }
   @media (max-width: 770px) {
     #main.main {
@@ -535,7 +545,7 @@
   }
   #main .options-panel-shell .options-quick-link[aria-current='true'] {
     color: var(--hse-accent);
-    background: #303820;
+    background: #def78b13;
   }
   #main .options-panel-shell {
     column-gap: 16px;
@@ -550,7 +560,7 @@
     min-height: 38px;
     padding: 9px 12px;
     border-radius: 10px;
-    color: #bfc6b6;
+    color: #bcc1d1;
   }
   #main .options-quick-link:hover {
     background: #ffffff0b;
@@ -560,8 +570,8 @@
   }
   #main .options-card {
     padding: 14px 16px 12px;
-    background: #1c201a;
-    border: 1px solid #33392e;
+    background: #202229;
+    border: 1px solid #ffffff16;
     border-radius: 14px;
   }
   #main .options-section-table .settings-row {
@@ -569,7 +579,7 @@
   }
   #main .options-panel-shell :is(select, input[type='number']) {
     color: var(--hse-fg);
-    background-color: #10120f;
+    background-color: #101116;
     border-color: var(--hse-border);
     border-radius: 8px;
   }
@@ -598,14 +608,14 @@
   }
   .gota-toast.gota-toast--info {
     border-left-color: var(--hse-accent);
-    background: #191d17f5;
+    background: #1a1c22f5;
     border-radius: 12px;
   }
   #party-panel,
   #extra-panel {
     box-sizing: border-box;
-    background: linear-gradient(145deg, #20221ef5, #11130ff5) !important;
-    border: 1px solid #474b37 !important;
+    background: linear-gradient(145deg, #262930f5, #14151bf5) !important;
+    border: 1px solid #ffffff21 !important;
     box-shadow: 0 6px 20px #0003 !important;
     border-radius: 15px !important;
     text-shadow: none !important;
@@ -622,7 +632,7 @@
       sans-serif !important;
     text-transform: uppercase;
     letter-spacing: 1.6px;
-    color: #c0c6a9;
+    color: #c4c9d4;
     text-align: left !important;
     margin: 1px 0 3px 4px !important;
   }
@@ -633,7 +643,7 @@
   }
   #extra-panel p {
     margin: 0 !important;
-    color: #c0c6a9;
+    color: #c4c9d4;
   }
   #extra-panel #extra-reset-timer {
     color: var(--hse-accent);

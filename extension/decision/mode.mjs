@@ -78,3 +78,14 @@ function readMode(frame = {}) {
   return { name, server, limit, key: JSON.stringify([server, mode, limit]), rules };
 }
 export { readMode };
+
+// A key with two assignments cannot describe an unambiguous split.
+export function uniqueKey(keys, waves) {
+  const key = keys[waves];
+  return typeof key === 'string' &&
+    /^(SPACE|[A-Z0-9])$/.test(key) &&
+    key !== 'W' &&
+    Object.values(keys).filter((k) => k === key).length === 1
+    ? key
+    : null;
+}
