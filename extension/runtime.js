@@ -415,6 +415,7 @@ function installHud(bridge) {
   function update(data) {
     const layoutKey = JSON.stringify(data.layout),
       optionsKey = JSON.stringify(data.options);
+    if (data.radar) radar = { ...data.radar, received: Date.now() };
     if (data.options && optionsKey !== lastOptions) {
       lastOptions = optionsKey;
       setOptions(data.options);
@@ -442,6 +443,7 @@ function installHud(bridge) {
     ctx.clearRect(0, 0, box.width, box.height);
     return { ctx, w: box.width, h: box.height };
   }
+  let radar = { cells: [] };
   function drawMinimap() {
     const c = widgets.radar.querySelector('canvas'),
       out = canvasContext(c);
@@ -463,6 +465,142 @@ function installHud(bridge) {
       ctx.textAlign = 'center';
       ctx.fillText('Waiting for minimap', w / 2, h / 2);
     }
+  }
+  function drawRadar() {
+    const c = widgets.radar.querySelector('canvas'),
+      out = canvasContext(c);
+    if (!out) return;
+    const { ctx, w, h } = out;
+    let b = radar.bounds;
+    const visible = radar.cells.filter((c) => c.current);
+    const relative = !b && radar.sources > 1 && visible.length;
+    if (relative) {
+      const center = visible.find((c) => c.relation === 'self') || visible[0];
+      const reach =
+        visible.reduce(
+          (r, c) =>
+            Math.max(r, Math.abs(c.x - center.x) + c.radius, Math.abs(c.y - center.y) + c.radius),
+          500,
+        ) * 1.12;
+      b = {
+        minX: center.x - reach,
+        maxX: center.x + reach,
+        minY: center.y - reach,
+        maxY: center.y + reach,
+      };
+    }
+    const label = widgets.radar.querySelector('header span:last-child');
+    label.textContent = radar.sources > 1 ? radar.sources + ' views' : 'A1–E5';
+    if (w < 32 || h < 32) return;
+    if (!b) {
+      const native = document.querySelector('#minimap-canvas');
+      if (native) {
+        const size = Math.min(w, h - 24);
+        ctx.drawImage(native, (w - size) / 2, 0, size, size);
+      }
+      ctx.fillStyle = '#b8c0a5';
+      ctx.font = '11px system-ui';
+      ctx.textAlign = 'center';
+      ctx.fillText('Native map · calibrating', w / 2, h - 6);
+      return;
+    }
+    const scale = Math.min((w - 16) / (b.maxX - b.minX), (h - 16) / (b.maxY - b.minY)),
+      mw = (b.maxX - b.minX) * scale,
+      mh = (b.maxY - b.minY) * scale,
+      left = (w - mw) / 2,
+      top = (h - mh) / 2;
+    const x = (v) => left + (v - b.minX) * scale,
+      y = (v) => top + (v - b.minY) * scale;
+    ctx.strokeStyle = '#525b3b';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(left, top, mw, mh);
+    ctx.font = '9px system-ui';
+    ctx.textAlign = 'left';
+    for (let i = 0; i < 5; i++) {
+      if (i) {
+        ctx.strokeStyle = '#32392b';
+        ctx.beginPath();
+        ctx.moveTo(left + (mw * i) / 5, top);
+        ctx.lineTo(left + (mw * i) / 5, top + mh);
+        ctx.moveTo(left, top + (mh * i) / 5);
+        ctx.lineTo(left + mw, top + (mh * i) / 5);
+        ctx.stroke();
+      }
+      if (!relative)
+        for (let j = 0; j < 5; j++) {
+          ctx.fillStyle = '#697354';
+          ctx.fillText(
+            String.fromCharCode(65 + j) + (i + 1),
+            left + (mw * i) / 5 + 3,
+            top + (mh * j) / 5 + 11,
+          );
+        }
+    }
+    const elapsed = Date.now() - (radar.received || 0),
+      own = radar.cells.filter((c) => c.relation === 'self' && c.current),
+      ownRadius = Math.min(...own.map((c) => c.radius));
+    if (relative) label.textContent = radar.sources + ' views · local';
+    else if (own.length) {
+      const me = own.reduce((a, b) => (a.radius > b.radius ? a : b));
+      const sector =
+        String.fromCharCode(
+          65 + Math.max(0, Math.min(4, Math.floor(((me.y - b.minY) * 5) / (b.maxY - b.minY)))),
+        ) +
+        (1 + Math.max(0, Math.min(4, Math.floor(((me.x - b.minX) * 5) / (b.maxX - b.minX)))));
+      label.textContent = sector + (radar.sources > 1 ? ' · ' + radar.sources + ' views' : '');
+    }
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(left, top, mw, mh);
+    ctx.clip();
+    for (const c of radar.cells) {
+      const age = c.age + elapsed;
+      if (age > 3000) continue;
+      const live = c.current && age < 500;
+      ctx.globalAlpha = live ? 1 : Math.max(0, 1 - age / 3000);
+      ctx.strokeStyle = ctx.fillStyle =
+        c.relation === 'self'
+          ? '#9ae39d'
+          : c.relation === 'ally'
+            ? '#82cfff'
+            : c.kind === 'virus' || c.kind === 'unknown'
+              ? '#bd97f4'
+              : c.radius > ownRadius
+                ? '#ff8b79'
+                : '#e5d47a';
+      const px = x(c.x),
+        py = y(c.y),
+        r = Math.max(2, Math.min(18, c.radius * scale));
+      ctx.beginPath();
+      if (live) {
+        ctx.arc(px, py, r, 0, Math.PI * 2);
+        if (c.kind === 'virus' || c.kind === 'unknown') ctx.stroke();
+        else ctx.fill();
+        if (c.remote && c.relation === 'other') {
+          ctx.beginPath();
+          ctx.arc(px, py, r + 2, 0, Math.PI * 2);
+          ctx.strokeStyle = '#b9daef';
+          ctx.stroke();
+        }
+      } else {
+        ctx.moveTo(px, py - r - 2);
+        ctx.lineTo(px + r + 2, py);
+        ctx.lineTo(px, py + r + 2);
+        ctx.lineTo(px - r - 2, py);
+        ctx.closePath();
+        ctx.stroke();
+      }
+    }
+    ctx.globalAlpha = 1;
+    for (const c of own) {
+      ctx.strokeStyle = '#e7ffd1';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(x(c.x), y(c.y), Math.max(4, Math.min(20, c.radius * scale + 2)), 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+    ctx.globalAlpha = 1;
   }
   function revealPanel(event) {
     if (!event.target.closest?.('#main .bottom-btn')) return;
@@ -506,7 +644,11 @@ function installHud(bridge) {
           original.height * scale,
         );
       }
-      drawMinimap();
+      if (radar.sources && Date.now() - radar.received < 650) drawRadar();
+      else {
+        widgets.radar.querySelector('header span:last-child').textContent = 'Gota.io';
+        drawMinimap();
+      }
     }
   }
   const timer = setInterval(tick, 100);

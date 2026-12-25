@@ -1,3 +1,4 @@
+import { control, disconnect, status as matchStatus, stopAll } from './match.mjs';
 const host = 'se.hampusse.gota';
 const gameURL = 'https://play.gota.io/*';
 let port,
@@ -9,6 +10,7 @@ const notify = () => chrome.runtime.sendMessage({ type: 'state', connected }).ca
 const sendTab = (id, msg) => chrome.tabs.sendMessage(id, msg, { frameId: 0 }).catch(() => null);
 
 function stop() {
+  disconnect();
   const previous = port;
   port = null;
   connected = false;
@@ -54,7 +56,7 @@ async function sample(active) {
   views = snapshot;
   active.postMessage({
     type: 'snapshot',
-    views: views.map(({ key, stats }) => ({ key, ...stats })),
+    views: views.map(({ id, key, stats }) => ({ key, ...stats, ...matchStatus(id) })),
   });
   timer = setTimeout(
     () =>
@@ -98,7 +100,11 @@ function connect() {
           if (port === active) stop();
         });
       } else if (connected && msg.type === 'views') showViews(msg);
-      else if (connected && msg.type === 'focus') focusView(msg.key).catch(() => {});
+      else if (connected && msg.type === 'pause') stopAll();
+      else if (connected && msg.type === 'toggle') {
+        const v = views.find((view) => view.key === msg.key);
+        if (v) control(v.id, 'toggle').catch(() => {});
+      } else if (connected && msg.type === 'focus') focusView(msg.key).catch(() => {});
     });
   });
 }
@@ -112,6 +118,22 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
     message.type === 'focus'
   ) {
     focusView(message.key).catch(() => {});
+    return;
+  }
+  if (
+    connected &&
+    message.type === 'control' &&
+    sender.tab?.url?.startsWith('https://play.gota.io/') &&
+    !sender.tab.incognito &&
+    sender.frameId === 0
+  ) {
+    const id = sender.tab.id;
+    if (
+      message.action === 'mounted' ||
+      message.action === 'stopAll' ||
+      views.some((view) => view.id === id)
+    )
+      control(id, message.action).catch(() => {});
     return;
   }
   if (sender.url !== chrome.runtime.getURL('popup.html')) return;

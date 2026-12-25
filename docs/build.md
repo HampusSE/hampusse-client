@@ -23,6 +23,6 @@ npm run test:companion
 npm run test:linked
 ```
 
-The linked test temporarily registers a uniquely named native host for the current user. It pre-grants native messaging to a test copy of the extension, checks switching between two simulated tabs, then removes the registration.
+The dashboard test checks the Windows controls without showing a window. The linked test temporarily registers a uniquely named native host for the current user. It pre-grants native messaging to a test copy of the extension, checks tracking and inputs against simulated game windows, then removes the registration. The fixture emulates the previously observed Gota.io 3.9.2 scene, ownership layout and account controls. Current game compatibility needs a live check.
 
 The installer registers the host for the current Windows user. It only accepts the extension ID in `companion/host.json`. If you fork this under a different store ID, update that file, the origin check in `companion/Host.cs` and the public key in `extension/manifest.json`.

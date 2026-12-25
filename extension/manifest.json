@@ -1,11 +1,11 @@
 {
   "manifest_version": 3,
   "name": "HampusSE Client for Gota.io",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "minimum_chrome_version": "120",
-  "description": "Rearrange your Gota.io HUD, switch layouts and follow your game stats in an optional Windows dashboard.",
+  "description": "Gota.io HUD and optional Windows companion with cell rings, shared radar, party setup and Auto controls.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAwYjhIlRajQgkHHmI6Djn3jWH/AQXGRbr9UtsyxsQkDsgzUi+7oX2NuC0Z1V1yPWfKIZRDFcHP0xy9GgBGOQglRWrv1TwzY5+e18AZSolor63v0NQ7ETzelrisT7gF0taGWzTqdjA1/8SzvRzkmjyIRynXOd4szqDkW2hl7DuJpG+VDknWmLrEgByTBEdRLdwEGHaE468K0X+YPod1A/Zg7eg4033pglxFBKbO+R9OLhTlD9s4JWBYxb5MWM5NcE2uDGCOsU/CyRCgWgJIkqYfSU4mE3CrWSZ6z4oUHBC+qmTObUsqKIT9Eny6x+4YuH2yfPgEH/i+442Af3v+nZh8QIDAQAB",
-  "permissions": ["storage", "declarativeNetRequest"],
+  "permissions": ["storage", "declarativeNetRequest", "debugger"],
   "optional_permissions": ["nativeMessaging"],
   "icons": {
     "16": "icon16.png",
@@ -18,7 +18,8 @@
     "default_title": "HampusSE Client"
   },
   "background": {
-    "service_worker": "worker.js"
+    "service_worker": "worker.js",
+    "type": "module"
   },
   "content_scripts": [
     {

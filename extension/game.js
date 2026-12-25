@@ -81,6 +81,7 @@ async function mount() {
     },
   });
   mounted = true;
+  control('mounted');
 }
 
 function readNumber(id) {
@@ -109,27 +110,109 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
         : null,
     );
   }
+  if (message.type === 'match') {
+    update?.({ radar: message.radar });
+    showMatch(message);
+  }
   if (message.type === 'dock') showDock(message.views, message.self);
 });
 
 // The page only sees the drawn labels. Chrome tab IDs stay in the worker.
-let dock, bar, expiry;
+let dock,
+  bar,
+  expiry,
+  controls,
+  linked = false;
+function control(action) {
+  chrome.runtime.sendMessage({ type: 'control', action }).catch(() => {});
+}
+function showMatch(data) {
+  linked = !!data.linked;
+  if (!controls) return;
+  controls.querySelector('[data-id=link]').hidden = linked;
+  controls.querySelector('[data-id=toggle]').hidden = !linked || data.role === 'scout';
+  for (const key of ['rings', 'unlink'])
+    controls.querySelector('[data-id=' + key + ']').hidden = !linked;
+  for (const key of ['scout', 'mate'])
+    controls.querySelector('[data-id=' + key + ']').hidden = !linked || !data.leader;
+  const auto = controls.querySelector('[data-id=toggle]');
+  auto.textContent = data.auto ? 'Auto on' : 'Auto off';
+  auto.setAttribute('aria-pressed', String(!!data.auto));
+  controls.querySelector('[data-id=rings]').setAttribute('aria-pressed', String(!!data.rings));
+  const label = [data.reason, data.label, data.team].filter(Boolean).join(' · ');
+  const output = controls.querySelector('output');
+  if (output.textContent !== label) output.textContent = label;
+}
+function makeControls(shadow) {
+  const el = document.createElement('section');
+  el.innerHTML = `<style>
+ section{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:4px;padding:4px;font:12px 'Segoe UI',sans-serif;color:#d4ddc4;}
+ section button{border:0;background:#292d24;color:#edf1e8;cursor:pointer;font:600 12px 'Segoe UI';border-radius:7px;padding:7px 10px;white-space:nowrap}
+ section button:hover{background:#404738}
+ section [aria-pressed=true]{background:#e2ee78;color:#171912}
+ section output:not(:empty){width:100%;text-align:center;line-height:19px}
+ </style>
+ <button data-id="link" title="Attach Chrome debugger to this game for cell tracking">Link game</button>
+ <button data-id="toggle" hidden title="F2 · Auto for this game. F8 stops all.">Auto off</button>
+ <button data-id="rings" hidden>Rings</button>
+ <button data-id="mate" hidden title="Open a player with Auto and join my party">+ Teammate</button>
+ <button data-id="scout" hidden title="Open a spectator on this server">+ Scout</button>
+ <button data-id="unlink" hidden title="Detach from this game">Unlink</button>
+ <output></output>`;
+  for (const btn of el.querySelectorAll('button'))
+    btn.onclick = (e) => {
+      if (e.isTrusted) control(btn.dataset.id);
+    };
+  shadow.append(el);
+  return el;
+}
+window.addEventListener(
+  'keydown',
+  (e) => {
+    if (!e.isTrusted || e.repeat || !dock?.isConnected || e.altKey || e.ctrlKey || e.metaKey)
+      return;
+    const target = e.composedPath()[0];
+    if (
+      e.key === 'F8' ||
+      (linked &&
+        e.key === 'F2' &&
+        !target.matches?.('input,select,textarea') &&
+        !target.isContentEditable)
+    ) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      control(e.key === 'F8' ? 'stopAll' : 'toggle');
+    }
+  },
+  true,
+);
+document.addEventListener(
+  'input',
+  (e) => {
+    if (e.isTrusted && e.target.id === 'name-box') control('manual');
+  },
+  true,
+);
+
 function showDock(views, self) {
   clearTimeout(expiry);
   if (!mounted || !views?.length) {
     dock?.remove();
+    linked = false;
     return;
   }
   if (!dock?.isConnected) {
     dock = document.createElement('div');
     dock.id = 'hse-dock';
     dock.style.cssText =
-      'position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:2147483644';
+      'position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:2147483644;background:#151713f2;border-radius:12px;max-width:95vw;width:max-content';
     const shadow = dock.attachShadow({ mode: 'closed' });
     bar = document.createElement('nav');
     bar.style.cssText =
       'display:flex;gap:4px;padding:4px;background:#151713f2;border:1px solid #444938;border-radius:12px;box-shadow:0 6px 25px #0004';
+    bar.style.justifyContent = 'center';
     shadow.append(bar);
+    controls = makeControls(shadow);
     document.documentElement.append(dock);
   }
   while (bar.children.length > views.length) bar.lastChild.remove();

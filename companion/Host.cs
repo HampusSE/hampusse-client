@@ -13,6 +13,10 @@ internal sealed class GameView
     public long? pieces { get; set; }
     public long? fps { get; set; }
     public long? ping { get; set; }
+    public bool linked { get; set; }
+    public bool auto { get; set; }
+    public int tracked { get; set; }
+    public bool scout { get; set; }
     public long? peak { get; set; }
 }
 
@@ -67,7 +71,7 @@ internal static class Host
         var next = new Dictionary<int, long?>();
         foreach (var view in snapshot.views)
         {
-            if (view == null || view.key < 1 || next.ContainsKey(view.key)) throw new InvalidDataException();
+            if (view == null || view.key < 1 || next.ContainsKey(view.key) || view.tracked < 0 || view.tracked > 20000 || (view.auto && (!view.linked || view.scout))) throw new InvalidDataException();
             foreach (long? n in new[] { view.mass, view.pieces, view.fps, view.ping })
                 if (n < 0 || n > 1000000000000L) throw new InvalidDataException();
 
@@ -110,9 +114,9 @@ internal static class Host
         Application.SetCompatibleTextRenderingDefault(false);
         using (var window = new Dashboard())
         {
-            window.SelectView = key => {
-                if (!peaks.ContainsKey(key)) return;
-                try { Send(new { type = "focus", key }); }
+            window.Control = (action, key) => {
+                if (action != "pause" && !peaks.ContainsKey(key)) return;
+                try { Send(new { type = action, key }); }
                 catch (IOException) { window.Close(); }
             };
             window.Shown += async (sender, e) => await Listen(window);

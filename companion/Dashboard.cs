@@ -9,8 +9,11 @@ internal sealed class Dashboard : Form
     readonly Color muted = Color.FromArgb(175, 184, 164);
     readonly Button[] rows = new Button[4];
     readonly Label message;
+    readonly Button[] toggles = new Button[4];
+    readonly Label[] roles = new Label[4];
+    readonly Label[] counts = new Label[4];
     readonly Button pin;
-    public Action<int> SelectView;
+    public Action<string, int> Control;
     protected override bool ShowWithoutActivation { get { return true; } }
 
     public Dashboard()
@@ -23,7 +26,7 @@ internal sealed class Dashboard : Form
         BackColor = Color.FromArgb(17, 19, 16);
         ForeColor = Color.FromArgb(240, 243, 232);
         Font = new Font("Segoe UI", 10);
-        ClientSize = new Size(484, 140);
+        ClientSize = new Size(648, 140);
         StartPosition = FormStartPosition.Manual;
         var area = Screen.PrimaryScreen.WorkingArea;
         Location = new Point(Math.Max(area.Left, area.Right - Width - 20), area.Top + 48);
@@ -32,14 +35,25 @@ internal sealed class Dashboard : Form
         Opacity = 0;
 #endif
         AddLabel("Gota.io   /   Live stats", 16, 11, 280, lime);
-        pin = AddButton("Pinned", 377, 9, 93, 30);
+        pin = AddButton("Pinned", 541, 9, 93, 30);
         pin.ForeColor = lime;
         pin.Click += (sender, e) => {
             TopMost = !TopMost;
             pin.Text = TopMost ? "Pinned" : "Pin on top";
             pin.ForeColor = TopMost ? lime : muted;
         };
-        message = AddLabel("Open Gota.io in Chrome to start.", 16, 90, 456, muted);
+        var stop = AddButton("Stop all   F8", 422, 9, 110, 30);
+        stop.ForeColor = Color.FromArgb(255, 171, 146);
+        stop.Click += (sender, e) => Control("pause", 0);
+        KeyPreview = true;
+        KeyDown += (sender, e) => {
+            if (e.KeyCode != Keys.F8) return;
+            e.SuppressKeyPress = true;
+            Control("pause", 0);
+        };
+        AddLabel("CELLS", 481, 49, 64, muted);
+        AddLabel("AUTO", 560, 49, 74, muted);
+        message = AddLabel("Open Gota.io in Chrome to start.", 16, 90, 618, muted);
         AddLabel("VIEW", 24, 49, 60, muted);
         AddLabel("MASS", 81, 49, 82, muted);
         AddLabel("PEAK", 176, 49, 80, muted);
@@ -53,7 +67,14 @@ internal sealed class Dashboard : Form
             row.Font = new Font("Consolas", 10);
             row.TextAlign = ContentAlignment.MiddleLeft;
             row.Padding = new Padding(6,0,0,0);
-            row.Click += (sender, e) => SelectView((int)row.Tag);
+            row.Click += (sender, e) => Control("focus", (int)row.Tag);
+            var toggle = AddButton("", 541, 78 + i * 44, 93, 39);
+            toggle.Click += (sender, e) => Control("toggle", (int)toggle.Tag);
+            toggles[i] = toggle;
+            counts[i] = AddLabel("", 481, 84 + i * 44, 54, muted);
+            roles[i] = AddLabel("", 541, 84 + i * 44, 93, muted);
+            roles[i].TextAlign = ContentAlignment.MiddleCenter;
+            roles[i].Visible = counts[i].Visible = toggle.Visible = false;
             rows[i] = row;
         }
     }
@@ -90,15 +111,25 @@ internal sealed class Dashboard : Form
         for (int i = 0; i < rows.Length; i++)
         {
             var row = rows[i];
-            row.Visible = i < views.Length;
+            if (i >= views.Length) toggles[i].Visible = roles[i].Visible = false;
+            row.Visible = counts[i].Visible = i < views.Length;
             if (!row.Visible) continue;
             var view = views[i];
-            row.Tag = view.key;
+            row.Tag = toggles[i].Tag = view.key;
+            var toggle = toggles[i];
+            toggle.Visible = toggle.Enabled = view.linked && !view.scout;
+            roles[i].Visible = !toggle.Enabled;
+            roles[i].Text = view.scout ? "Scout" : "Unlinked";
+            toggle.Text = view.auto ? "On" : "Off";
+            toggle.ForeColor = view.auto ? Color.FromArgb(17, 19, 16) : muted;
+            toggle.BackColor = view.auto ? lime : Color.FromArgb(33, 38, 29);
+            toggle.FlatAppearance.MouseOverBackColor = view.auto ? Color.FromArgb(243, 250, 168) : Color.FromArgb(54, 64, 43);
+            counts[i].Text = view.linked ? view.tracked.ToString() : "—";
             row.Text = string.Format("P{0,-6}{1,-12}{2,-12}{3,-9}{4,-8}{5}", i+1, Value(view.mass),
                 Value(view.peak), Value(view.pieces), Value(view.fps), Value(view.ping));
         }
         message.Top = 83 + views.Length * 44;
-        message.Text = views.Length == 0 ? "Open Gota.io in Chrome to start." : "Click a row to switch tabs. Ping is in ms.";
-        ClientSize = new Size(484, message.Bottom + 13);
+        message.Text = views.Length == 0 ? "Open Gota.io in Chrome to start." : "Click a row to switch. Choose Link game in Chrome to enable Auto.";
+        ClientSize = new Size(648, message.Bottom + 13);
     }
 }

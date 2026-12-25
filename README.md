@@ -1,22 +1,27 @@
 # HampusSE Client
 
-I wanted to move the minimap and keep an eye on my other Gota.io tabs without leaving Chrome.
+I wanted to move the minimap and see what was happening in my other Gota.io windows.
 
-[Watch the 11-second HUD demo](docs/demo.mp4) · Simulated match
+[Watch the HUD demo](docs/demo.mp4) · Simulated match
 
-## Try it in Chrome
+## Test build
 
-1. Download `HampusSE-Chrome.zip` from [Releases](https://github.com/HampusSE/hampusse-client/releases) and unzip it.
-2. Open `chrome://extensions`, turn on **Developer mode**, then **Load unpacked** and select the folder containing `manifest.json`. If you cloned this repo, select `extension`.
-3. Open or reload [Gota.io](https://play.gota.io/). Pick a preset in the extension, then click **Layout** during a match. Drag a header to move a widget or its bottom right corner to resize it.
+Open `chrome://extensions`, enable **Developer mode**, click **Load unpacked** and select the `extension` folder. Reload [Gota.io](https://play.gota.io/). Click **Layout** to rearrange the HUD.
 
-## Optional Windows companion
+This build requests Chrome’s debugger permission for tracking and game input. It attaches only when you link a game or add a teammate or scout.
 
-Install `HampusSE-Companion-Setup.exe` from the same release. Click **Connect** in the extension and allow the Windows connection. The installer is unsigned.
+## Windows companion
 
-Open up to four game tabs in one Chrome profile. Click a tab in the game or a row in the pinned stats window to switch. Closing the window ends the session and clears peak mass.
+Build and install the [unsigned companion](docs/build.md). Click **Connect** in the extension and **Link game** in your main window.
 
-Tabs share a login. This version uses the game's own minimap and doesn't automate play or party invites.
+- **F2** toggles Auto for that player. **F8** stops all players and cancels pending team setup.
+- **+ Teammate** opens a second Chrome window, tries to join your server and party, and starts Auto for that player. You can keep playing manually.
+- **+ Scout** opens a spectator window. Linked views of the same lobby share radar sightings. Move on both axes to calibrate the map.
+- **Unlink** detaches tracking. Closing the dashboard ends the session.
+
+Keep the player windows visible. They share your Chrome login and need distinct in-game IDs to pair. The client leaves ambiguous invites for you to check.
+
+Use only where permitted. The tests simulate the Gota.io 3.9.2 renderer. Live compatibility is unverified.
 
 [Build and test](docs/build.md) · [Privacy](extension/privacy.html) · [MIT](LICENSE)
 

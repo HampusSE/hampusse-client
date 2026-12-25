@@ -79,6 +79,9 @@ async function run() {
     host.proc.kill();
   }
   for (const invalid of [
+    [{ key: 1, auto: true, scout: true, linked: true }],
+    [{ key: 1, auto: true, linked: false }],
+    [{ key: 1, tracked: 25000 }],
     [{ key: 1 }, { key: 1 }],
     [{ key: 2, mass: -1 }],
     Array.from({ length: 5 }, (_, i) => ({ key: i + 1 })),

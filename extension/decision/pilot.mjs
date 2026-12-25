@@ -1,0 +1,358 @@
+import { SplitReads, intercept } from './bursts.mjs';
+import { formation } from './team.mjs';
+import { readMode } from './mode.mjs';
+import { assess, SplitGate } from './target.mjs';
+
+const wait = (reason) => ({ action: 'wait', reason });
+const mass = (pieces) => pieces.reduce((total, p) => total + p.radius ** 2, 0);
+const dot = (a, b) => a.x * b.x + a.y * b.y;
+function unit(x, y) {
+  const length = Math.hypot(x, y);
+  return length ? { x: x / length, y: y / length } : { x: 0, y: 0 };
+}
+function edges(p, b) {
+  return Math.min(p.x - b.minX, b.maxX - p.x, p.y - b.minY, b.maxY - p.y);
+}
+function projectedAim(direction, frame) {
+  const [a, b, c, d] = frame.matrix;
+  const length = (0.4 * Math.min(frame.width, frame.height)) / Math.hypot(a, b);
+  return {
+    x: frame.width / 2 + (a * direction.x + c * direction.y) * length,
+    y: frame.height / 2 + (b * direction.x + d * direction.y) * length,
+  };
+}
+
+function usable(state, f, now) {
+  if (
+    !state ||
+    !f ||
+    state.stale ||
+    f.observedAt !== state.observedAt ||
+    ![f.networkAt, state.observedAt].every(
+      (t) => Number.isFinite(t) && now - t >= -25 && now - t <= 240,
+    )
+  )
+    return false;
+  if (
+    !state.alive ||
+    !state.ownershipVerified ||
+    f.menu !== false ||
+    !f.lobby ||
+    !Number.isInteger(f.count) ||
+    f.count <= 0 ||
+    f.count > 512 ||
+    state.cells.length > 2048
+  )
+    return false;
+  if (
+    ![f.width, f.height].every((n) => Number.isFinite(n) && n >= 100 && n <= 32768) ||
+    !Array.isArray(f.matrix) ||
+    f.matrix.length !== 6 ||
+    !f.matrix.every(Number.isFinite)
+  )
+    return false;
+  const [a, b, c, d] = f.matrix,
+    scale = Math.hypot(a, b);
+  if (
+    !scale ||
+    Math.abs(Math.hypot(c, d) - scale) > 0.001 * scale ||
+    Math.abs(a * c + b * d) > scale * scale * 0.001
+  )
+    return false;
+  const bounds = f.bounds;
+  if (
+    bounds &&
+    (![bounds.minX, bounds.maxX, bounds.minY, bounds.maxY].every(Number.isFinite) ||
+      bounds.minX >= bounds.maxX ||
+      bounds.minY >= bounds.maxY)
+  )
+    return false;
+  return (
+    Array.isArray(f.obstacles) &&
+    f.obstacles.length <= 4096 &&
+    f.obstacles.every((o) => o && [o.x, o.y, o.radius].every(Number.isFinite) && o.radius > 0)
+  );
+}
+
+// Measure clearance for every exposed piece, including the projected split range of larger enemies.
+function hazards(own, others, objects, caution) {
+  const nearby = [],
+    obstacles = objects.concat(others);
+  for (const p of own) {
+    for (const o of obstacles) {
+      if (o.isPlayer && o.radius <= p.radius * 1.04) continue;
+      const x = o.x - p.x,
+        y = o.y - p.y;
+      const extra = o.isPlayer && o.radius > 1.55 * p.radius ? o.radius * 1.6 : 0;
+      const buffer = (o.radius + p.radius + extra) * caution;
+      const vx = (o.vx || 0) * 0.32,
+        vy = (o.vy || 0) * 0.32;
+      const gap = Math.min(Math.hypot(x, y), Math.hypot(x + vx, y + vy)) - buffer;
+      if (gap < 3 * p.radius + o.radius) nearby.push({ x, y, vx, vy, buffer, r: p.radius, gap });
+    }
+  }
+  return nearby;
+}
+
+function route(own, nearby, bounds, wanted, previous) {
+  let best = -Infinity,
+    choice = wanted;
+  const danger = nearby.some((o) => o.gap < o.r * 0.9);
+  const wall = !!bounds && own.some((p) => edges(p, bounds) < p.radius * 1.6);
+  for (let i = 0; i < 32; i++) {
+    const angle = (i * Math.PI) / 16,
+      dir = { x: Math.cos(angle), y: Math.sin(angle) };
+    let score = dot(dir, wanted) + (previous ? dot(dir, previous) * 0.18 : 0);
+    let worst = 0;
+    for (const o of nearby) {
+      const vx = o.vx - dir.x * o.r * 1.8,
+        vy = o.vy - dir.y * o.r * 1.8;
+      const u = Math.max(0, Math.min(1, -(o.x * vx + o.y * vy) / (vx * vx + vy * vy || 1)));
+      const clearance = (Math.hypot(o.x + vx * u, o.y + vy * u) - o.buffer) / o.r;
+      const end = (Math.hypot(o.x + vx, o.y + vy) - o.buffer) / o.r;
+      const risk = Math.max(0, 0.5 - clearance) * 2 + Math.max(0, 1.8 - end) * 2;
+      worst = Math.max(worst, risk);
+      score -= risk * 0.1;
+    }
+    score -= worst;
+    if (bounds)
+      for (const p of own) {
+        const edge = edges(
+          { x: p.x + dir.x * p.radius * 2, y: p.y + dir.y * p.radius * 2 },
+          bounds,
+        );
+        score -= Math.max(0, 1.25 - edge / p.radius) * 3;
+      }
+    if (score > best) {
+      best = score;
+      choice = dir;
+    }
+  }
+  return { direction: choice, danger, wall };
+}
+
+function objective(own, others, f, rules, previousTarget, now, recover, blocked) {
+  const largest = own.reduce((a, b) => (a.radius > b.radius ? a : b));
+  const center = own.reduce((c, p) => ({ x: c.x + p.x / own.length, y: c.y + p.y / own.length }), {
+    x: 0,
+    y: 0,
+  });
+  const toward = (p) => unit(p.x - center.x, p.y - center.y);
+  if (
+    own.length > 1 &&
+    (recover || own.some((p) => Math.hypot(p.x - center.x, p.y - center.y) > largest.radius * 2.7))
+  ) {
+    return { reason: 'Regrouping', direction: { x: 0, y: 0 } };
+  }
+  let best = 0,
+    goal = null;
+  if (rules.hunt)
+    for (const t of others) {
+      if (blocked.has(t.ownerId)) continue;
+      const x = t.x + (t.vx || 0) * 0.28,
+        y = t.y + (t.vy || 0) * 0.28;
+      const dist = Math.hypot(x - largest.x, y - largest.y);
+      if (t.radius * 1.23 >= largest.radius || dist > largest.radius * 14) continue;
+      const weight =
+        (t.radius ** 2 / (dist + largest.radius)) * (t.serverId === previousTarget ? 1.35 : 1);
+      if (weight > best) {
+        best = weight;
+        goal = {
+          reason: 'Closing in',
+          direction: toward({ x, y }),
+          targetId: t.id,
+          serverId: t.serverId,
+        };
+      }
+    }
+  if (goal) return goal;
+  // Small unclassified objects are only a weak movement cue, never split targets.
+  let score = 0,
+    patch = null;
+  for (const cluster of f.patches || []) {
+    if (
+      !cluster ||
+      ![cluster.x, cluster.y, cluster.count].every(Number.isFinite) ||
+      cluster.count < 3
+    )
+      continue;
+    const dist = Math.hypot(cluster.x - center.x, cluster.y - center.y);
+    const value = cluster.count / (largest.radius + dist);
+    if (dist > largest.radius && value > score) {
+      patch = cluster;
+      score = value;
+    }
+  }
+  if (patch) return { reason: 'Gathering', direction: toward(patch) };
+  const b = f.bounds;
+  if (b) {
+    const x = (b.minX + b.maxX) / 2,
+      y = (b.minY + b.maxY) / 2;
+    if (Math.hypot((x - center.x) / (b.maxX - b.minX), (y - center.y) / (b.maxY - b.minY)) > 0.32)
+      return { reason: 'Moving inward', direction: toward({ x, y }) };
+  }
+  const theta = now / 4300;
+  return { reason: 'Exploring', direction: { x: Math.cos(theta), y: Math.sin(theta) } };
+}
+
+class Pilot {
+  constructor() {
+    this.reset();
+  }
+  reset() {
+    this.gate = new SplitGate();
+    this.reads = new SplitReads();
+    this.context = null;
+    this.previous = null;
+    this.target = null;
+    this.pending = null;
+    this.blocked = new Map();
+    this.recoverUntil = 0;
+    this.lastAt = 0;
+    this.count = null;
+    this.lastNetwork = 0;
+    this.misses = 0;
+    this.chase = null;
+  }
+  suspend() {
+    this.gate.reset();
+    this.previous = null;
+    this.target = null;
+    this.chase = null;
+    this.lastNetwork = 0;
+  }
+  sent(decision, now) {
+    this.gate.fired(decision.cooldown, now);
+    this.pending = { ...decision.outcome, at: now };
+    this.recoverUntil = now + 600;
+  }
+  update(state, f, allies = [], now = Date.now(), team = null) {
+    if (!usable(state, f, now)) {
+      this.suspend();
+      return wait(f?.menu ? 'In menu' : 'Waiting for cells');
+    }
+    const own = state.cells.filter((c) => c.isSelf),
+      other = state.cells.filter((c) => !c.isSelf && !allies.includes(c.ownerId));
+    if (own.length !== f.count || own.length * (other.length + f.obstacles.length) > 45000) {
+      this.suspend();
+      return wait('Checking cells');
+    }
+    const mode = readMode(f),
+      r = mode.rules;
+    const context = JSON.stringify([f.lobby, state.selfOwnerId, mode.key]);
+    if (this.context !== context) {
+      this.reset();
+      this.context = context;
+      this.lastAt = state.observedAt;
+      this.count = f.count;
+      return wait('Reading mode');
+    }
+    if (state.observedAt <= this.lastAt) return wait('Waiting for update');
+    this.lastAt = state.observedAt;
+    if (f.count !== this.count) {
+      this.gate.reset();
+      this.count = f.count;
+      this.recoverUntil = now + 500;
+    }
+    if (this.pending && now - this.pending.at >= 750) {
+      const p = this.pending;
+      if (now - p.at < 2200 && mass(own) < p.mass * 1.025) {
+        this.misses = Math.min(this.misses + 1, 4);
+        this.blocked.set(p.owner, now + 3000 * this.misses);
+      } else this.misses = 0;
+      this.pending = null;
+    }
+    for (const [id, until] of this.blocked) if (now >= until) this.blocked.delete(id);
+    const bursts = this.reads.update(other, f.networkAt);
+    const nearby = hazards(own, other, f.obstacles, r.caution);
+    const openings = intercept(own, other, bursts, this.blocked, team);
+    // Don't follow a faster player around the map while losing ground.
+    const pursued = other.find((c) => c.serverId === this.target);
+    if (pursued && this.chase?.id === pursued.serverId && now - this.chase.at >= 1600) {
+      const gap = Math.min(
+        ...own.map((p) => Math.hypot(pursued.x - p.x, pursued.y - p.y) - p.radius - pursued.radius),
+      );
+      if (gap > this.chase.gap * 0.94 && gap > pursued.radius * 3)
+        this.blocked.set(pursued.ownerId, now + 2400);
+      this.chase = null;
+    }
+    let goal = objective(own, other, f, r, this.target, now, now < this.recoverUntil, this.blocked);
+    if (openings && now >= this.recoverUntil && r.hunt && goal.reason !== 'Regrouping')
+      goal = openings;
+    if (r.hunt) goal = formation(team, goal, other);
+    else if (team) goal = formation(team, goal, []);
+    if (goal.serverId && goal.serverId !== this.chase?.id) {
+      const t = other.find((c) => c.serverId === goal.serverId);
+      this.chase = {
+        id: t.serverId,
+        at: now,
+        gap: Math.min(...own.map((p) => Math.hypot(t.x - p.x, t.y - p.y) - p.radius - t.radius)),
+      };
+    } else if (!goal.serverId) this.chase = null;
+    const path = route(own, nearby, f.bounds, goal.direction, this.previous);
+    if (goal.reason === 'Regrouping' && !path.danger && !path.wall) path.direction = { x: 0, y: 0 };
+    this.previous = path.direction;
+    this.target = goal.serverId;
+    const steer = {
+      action: 'move',
+      reason: path.danger ? 'Escaping' : path.wall ? 'Avoiding edge' : goal.reason,
+      aim: projectedAim(path.direction, f),
+      targetId: path.danger ? null : goal.targetId,
+    };
+    if (
+      ['Spacing', 'Rejoining', 'Regrouping'].includes(goal.reason) ||
+      path.danger ||
+      path.wall ||
+      !r.attack ||
+      now < this.gate.until ||
+      this.pending ||
+      now < this.recoverUntil ||
+      f.disrupted ||
+      f.allyUncertain ||
+      (f.uncertain && !team?.partyConfirmed) ||
+      !f.server
+    ) {
+      this.gate.reset();
+      return steer;
+    }
+    const plan = assess(
+      state,
+      f,
+      { ...r, reach: r.reach - this.misses * 0.12, blocked: this.blocked, bursts, team },
+      now,
+      allies,
+    );
+    if (plan.action !== 'candidate') {
+      this.gate.reset();
+      return steer;
+    }
+    const target = other.find((c) => c.id === plan.targetId);
+    if (!target) {
+      this.gate.reset();
+      return steer;
+    }
+    const aim = {
+      ...steer,
+      aim: plan.aim,
+      reason: bursts.get(target.ownerId)?.pieces.has(target.serverId) ? 'Countering' : 'Lining up',
+      targetId: target.id,
+    };
+    if (f.networkAt <= this.lastNetwork) {
+      if (this.gate.key !== plan.key) this.gate.reset();
+      return aim;
+    }
+    this.lastNetwork = f.networkAt;
+    if (!this.gate.observe(plan, state.observedAt, plan.burst ? 2 : r.confirmations, now))
+      return aim;
+    return {
+      ...aim,
+      action: 'split',
+      reason: 'Splitting',
+      key: plan.key,
+      cooldown: r.cooldown + this.misses * 350,
+      outcome: { mass: mass(own), owner: target.ownerId },
+      serverId: target.serverId,
+    };
+  }
+}
+export { Pilot, usable };

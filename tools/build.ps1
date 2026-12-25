@@ -12,5 +12,7 @@ $flags = @('/nologo','/target:winexe','/optimize+','/codepage:65001','/win32icon
 if ($LASTEXITCODE -ne 0) { throw 'Companion build failed' }
 & $compiler '/define:TEST' '/out:build\HeadlessTest.exe' @flags
 if ($LASTEXITCODE -ne 0) { throw 'Test host build failed' }
+& $compiler '/main:DashboardTest' '/define:TEST' '/out:build\DashboardTest.exe' @flags 'tests\DashboardTest.cs'
+if ($LASTEXITCODE -ne 0) { throw 'Dashboard test build failed' }
 & $MakeNSIS '/V2' 'companion\installer.nsi'
 if ($LASTEXITCODE -ne 0) { throw 'Installer build failed' }

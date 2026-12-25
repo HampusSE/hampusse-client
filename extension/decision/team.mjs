@@ -1,0 +1,154 @@
+import { readMode } from './mode.mjs';
+
+function largest(pieces) {
+  return pieces.reduce((big, p) => (!big || p.radius > big.radius ? p : big), null);
+}
+function live(client, now) {
+  const f = client.tracker.radarSnapshot;
+  const state = client.tracker.store.read(now);
+  if (
+    !Number.isFinite(f?.networkAt) ||
+    !Number.isFinite(f?.observedAt) ||
+    f.networkAt > now + 25 ||
+    f.observedAt > now + 25 ||
+    !f?.server ||
+    !f.lobby ||
+    f.menu !== false ||
+    state.stale ||
+    !state.alive ||
+    !state.ownershipVerified ||
+    f.observedAt !== state.observedAt ||
+    now - f.observedAt > 175 ||
+    now - f.networkAt > 210
+  )
+    return null;
+  const own = state.cells.filter((c) => c.isSelf);
+  if (!own.length || own.length !== f.count) return null;
+  return { f, state, own, lead: largest(own) };
+}
+function pairing(a, b, now = Date.now()) {
+  if (!b) return null;
+  const local = live(a, now),
+    peer = live(b, now);
+  if (
+    !local ||
+    !peer ||
+    local.f.lobby !== peer.f.lobby ||
+    local.state.selfOwnerId === peer.state.selfOwnerId ||
+    readMode(local.f).name !== readMode(peer.f).name ||
+    (local.f.partyHash && peer.f.partyHash && local.f.partyHash !== peer.f.partyHash)
+  )
+    return null;
+  const ally = peer.state.selfOwnerId;
+  const support = !b.auto || (a.auto && a.index > b.index);
+  return {
+    ally,
+    partyConfirmed: !!local.f.partyHash && local.f.partyHash === peer.f.partyHash,
+    lead: peer.lead,
+    pieces: peer.own,
+    support,
+    otherAuto: b.auto,
+    local: local.lead,
+    // Only the player better placed to take a particular piece should commit.
+    reserved: new Set(
+      peer.state.cells
+        .filter((c) => {
+          if (!b.auto || c.isSelf || c.ownerId === local.state.selfOwnerId) return false;
+          const cost = (p) =>
+            p.radius < 1.72 * c.radius ? Infinity : Math.hypot(p.x - c.x, p.y - c.y) / p.radius;
+          const theirs = cost(peer.lead),
+            ours = cost(local.lead);
+          return (
+            theirs < 2.35 &&
+            (theirs < ours - 0.15 || (Math.abs(theirs - ours) <= 0.15 && a.index > b.index))
+          );
+        })
+        .map((c) => c.serverId),
+    ),
+  };
+}
+function formation(team, goal, others) {
+  if (!team || goal.reason === 'Regrouping') return goal;
+  const { local: p, lead: q } = team;
+  const x = q.x - p.x,
+    y = q.y - p.y,
+    d = Math.hypot(x, y),
+    gap = p.radius + q.radius;
+  const toward = (x, y) => {
+    const len = Math.hypot(x, y) || 1;
+    return { x: x / len, y: y / len };
+  };
+  if (d < gap * 1.35) return { reason: 'Spacing', direction: toward(-x || (!y ? 1 : 0), -y) };
+  if (!team.support) return goal;
+  if (d > gap * 3.4)
+    return {
+      reason: 'Rejoining',
+      direction: toward(x + (q.vx || 0) * 0.25, y + (q.vy || 0) * 0.25),
+    };
+  // Intercept small attackers threatening the partner. Never aim through the partner.
+  const exposed = others
+    .filter(
+      (t) =>
+        !team.reserved.has(t.serverId) &&
+        t.radius < 0.69 * p.radius &&
+        Math.hypot(t.x - q.x, t.y - q.y) < q.radius * 3.5 &&
+        Math.hypot(t.x - p.x, t.y - p.y) < d,
+    )
+    .sort((a, b) => b.radius - a.radius)[0];
+  if (exposed)
+    return {
+      reason: 'Covering',
+      direction: toward(exposed.x - p.x, exposed.y - p.y),
+      targetId: exposed.id,
+      serverId: exposed.serverId,
+    };
+  if (goal.serverId && !team.reserved.has(goal.serverId)) return goal;
+  const v = toward(q.vx || 1, q.vy || 0);
+  const side = x * v.y - y * v.x >= 0 ? 1 : -1;
+  const dx = x + (q.vx || 0) * 0.22 - side * v.y * gap * 1.85,
+    dy = y + (q.vy || 0) * 0.22 + side * v.x * gap * 1.85;
+  return { reason: 'On flank', direction: toward(dx, dy) };
+}
+// Keep an ally out of target selection even if its owner table is between updates.
+function squad(client, clients, now = Date.now()) {
+  const frame = client.tracker.radarSnapshot;
+  const mates = [],
+    allies = new Set();
+  let uncertain = false;
+  client.lastAllies ??= new Map();
+  for (const peer of clients) {
+    if (peer === client || peer.role === 'scout') continue;
+    const pair = pairing(client, peer, now);
+    const other = peer.tracker.radarSnapshot;
+    if (pair) {
+      client.lastAllies.set(peer.id, { lobby: frame.lobby, owner: pair.ally, at: now });
+      mates.push(pair);
+      allies.add(pair.ally);
+    } else {
+      const last = client.lastAllies.get(peer.id);
+      if (
+        last &&
+        frame?.lobby === last.lobby &&
+        now - last.at <= 600 &&
+        (!other || other.lobby === frame.lobby)
+      ) {
+        allies.add(last.owner);
+        uncertain = true;
+      }
+      if (other && other.lobby === frame?.lobby && other.menu === false && other.alive) {
+        uncertain = true;
+        if (other.selfOwnerId) allies.add(other.selfOwnerId);
+      }
+    }
+  }
+  const team = mates[0] || null;
+  if (team) {
+    for (const m of mates.slice(1)) {
+      team.pieces.push(...m.pieces);
+      team.partyConfirmed = team.partyConfirmed && m.partyConfirmed;
+      for (const id of m.reserved) team.reserved.add(id);
+    }
+  }
+  return { team, allies: [...allies], uncertain };
+}
+export { pairing, formation, squad };

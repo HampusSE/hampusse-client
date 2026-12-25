@@ -28,7 +28,7 @@ Section
   WriteRegStr HKCU "${HOST}" "" "$INSTDIR\host.json"
   WriteRegStr HKCU "${APP}" "DisplayName" "HampusSE Companion"
   WriteRegStr HKCU "${APP}" "Publisher" "HampusSE"
-  WriteRegStr HKCU "${APP}" "DisplayVersion" "0.1.0"
+  WriteRegStr HKCU "${APP}" "DisplayVersion" "0.2.0"
   WriteRegStr HKCU "${APP}" "DisplayIcon" "$INSTDIR\HampusSE-Companion.exe"
   WriteRegStr HKCU "${APP}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
 SectionEnd

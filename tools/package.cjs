@@ -3,6 +3,23 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const files = [
   'manifest.json',
+  'decision/bursts.mjs',
+  'decision/driver.mjs',
+  'decision/mode.mjs',
+  'decision/pilot.mjs',
+  'decision/target.mjs',
+  'decision/team.mjs',
+  'match.mjs',
+  'team-setup.mjs',
+  'tracking/cell-store.mjs',
+  'tracking/map-calibration.mjs',
+  'tracking/memory-ownership.mjs',
+  'tracking/ownership-bridge.mjs',
+  'tracking/pixi-adapter.mjs',
+  'tracking/radar-store.mjs',
+  'tracking/scene.mjs',
+  'tracking/session.mjs',
+
   'popup.html',
   'popup.css',
   'popup.js',
@@ -24,7 +41,11 @@ fs.mkdirSync(out, { recursive: true });
 const manifest = require('../extension/manifest.json');
 const zip = path.join(out, 'HampusSE-Client-' + manifest.version + '.zip');
 const staging = fs.mkdtempSync(path.resolve('dist/package-'));
-for (const file of files) fs.copyFileSync(path.join(src, file), path.join(staging, file));
+for (const file of files) {
+  const dst = path.join(staging, file);
+  fs.mkdirSync(path.dirname(dst), { recursive: true });
+  fs.copyFileSync(path.join(src, file), dst);
+}
 archive(path.join(out, 'HampusSE-Chrome.zip'));
 delete manifest.key;
 fs.writeFileSync(path.join(staging, 'manifest.json'), JSON.stringify(manifest, null, 2));
@@ -37,4 +58,5 @@ function archive(zip) {
   console.log(zip);
 }
 for (const file of files) fs.unlinkSync(path.join(staging, file));
+for (const name of ['decision', 'tracking']) fs.rmdirSync(path.join(staging, name));
 fs.rmdirSync(staging);
