@@ -53,7 +53,7 @@ internal sealed class Dashboard : Form
         };
         AddLabel("CELLS", 481, 49, 64, muted);
         AddLabel("AUTO", 560, 49, 74, muted);
-        message = AddLabel("Open Gota.io in Chrome to start.", 16, 90, 618, muted);
+        message = AddLabel("Open Gota.io in Brave or Chrome to start.", 16, 90, 618, muted);
         AddLabel("VIEW", 24, 49, 60, muted);
         AddLabel("MASS", 81, 49, 82, muted);
         AddLabel("PEAK", 176, 49, 80, muted);
@@ -129,7 +129,7 @@ internal sealed class Dashboard : Form
                 Value(view.peak), Value(view.pieces), Value(view.fps), Value(view.ping));
         }
         message.Top = 83 + views.Length * 44;
-        message.Text = views.Length == 0 ? "Open Gota.io in Chrome to start." : "Click a row to switch. Choose Link game in Chrome to enable Auto.";
+        message.Text = views.Length == 0 ? "Open Gota.io in Brave or Chrome to start." : "Click a row to switch. Choose Link game in your browser to enable Auto.";
         ClientSize = new Size(648, message.Bottom + 13);
     }
 }

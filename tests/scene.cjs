@@ -51,14 +51,19 @@ camera.children=[new u(8),new u(4),new u(5),new u(6),layer,new u(7)];
 layer.worldTransform={a:1,b:0,c:0,d:1,tx:500,ty:250};
 window.scene=root;
 window.WebSocket=class WebSocket extends EventTarget {};
+const chatSocket=window.chatSocket=new WebSocket();
+chatSocket.readyState=1;
+chatSocket.url="wss://chat.gota.io/";
+chatSocket.onmessage=()=>{};
 const socket=window.sim=new WebSocket();
+socket.binaryType='arraybuffer';
 socket.readyState=1;
 socket.url="wss://fixture.gota.io/";
 const mF={};
-mF.early=function(){
-  const o=new WebAssembly.Memory({initial:34});
-  socket.onmessage=()=>o.buffer.byteLength;
-  const f=new Float32Array(o.buffer),w=new Uint32Array(o.buffer);
+mF.setupGame=function(){
+  const table=new WebAssembly.Memory({initial:34});
+  socket.onmessage=()=>table.buffer.byteLength;
+  const f=new Float32Array(table.buffer),w=new Uint32Array(table.buffer);
   const own={id:3,owner:500,x:10,y:13,r:100};
   const prey={id:7,owner:77,x:163,y:13,r:38};
   const players=[own,prey];
@@ -89,7 +94,7 @@ mF.early=function(){
   };
   update();setInterval(update,50);
 };
-mF.early();
+mF.setupGame();
 </script>`;
 
 module.exports = (mate = false) =>

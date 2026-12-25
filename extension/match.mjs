@@ -184,6 +184,14 @@ async function observe(game) {
     await session.reset();
     return;
   }
+  // The menu can connect to chat before a player picks a server.
+  if (!f.hasMemory && !f.menu && Date.now() > (game.retryFeed || game.nextScan)) {
+    game.retryFeed = Date.now() + 12000;
+    await session.reset();
+    game.nextScan = 0;
+    game.label = 'Checking game connection';
+    return;
+  }
   f.lobby = room(f, id);
   f.partyHash = f.party || null;
   if (

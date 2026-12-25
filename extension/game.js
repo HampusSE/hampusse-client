@@ -152,7 +152,7 @@ function makeControls(shadow) {
  section [aria-pressed=true]{background:#e2ee78;color:#171912}
  section output:not(:empty){width:100%;text-align:center;line-height:19px}
  </style>
- <button data-id="link" title="Attach Chrome debugger to this game for cell tracking">Link game</button>
+ <button data-id="link" title="Attach browser debugger to this game for cell tracking">Link game</button>
  <button data-id="toggle" hidden title="F2 · Auto for this game. F8 stops all.">Auto off</button>
  <button data-id="rings" hidden>Rings</button>
  <button data-id="mate" hidden title="Open a player with Auto and join my party">+ Teammate</button>

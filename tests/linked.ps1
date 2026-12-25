@@ -1,3 +1,4 @@
+param([switch]$Brave)
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
 $env:HSE_TEST_HOST = 'se.hampusse.test_' + [guid]::NewGuid().ToString('N')
@@ -7,7 +8,13 @@ $manifest = Get-Content -Raw -LiteralPath 'companion/host.json' | ConvertFrom-Js
 $manifest.name = $env:HSE_TEST_HOST
 Copy-Item -LiteralPath 'build/HeadlessTest.exe' -Destination (Join-Path $env:HSE_LINK_TEST $manifest.path)
 [IO.File]::WriteAllText($hostFile, ($manifest | ConvertTo-Json))
-$testKey = "HKCU:\Software\Google\Chrome\NativeMessagingHosts\$env:HSE_TEST_HOST"
+$registry = 'Google\Chrome'
+if ($Brave) {
+  $registry = 'Chromium'
+  $env:CHROMIUM = Join-Path $env:ProgramFiles 'BraveSoftware\Brave-Browser\Application\brave.exe'
+  if (!(Test-Path -LiteralPath $env:CHROMIUM)) { throw 'Brave not found in Program Files' }
+}
+$testKey = "HKCU:\Software\$registry\NativeMessagingHosts\$env:HSE_TEST_HOST"
 if (Test-Path -LiteralPath $testKey) { throw 'Test registration already exists' }
 try {
   New-Item -Path $testKey -Force -Value $hostFile | Out-Null

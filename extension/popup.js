@@ -66,7 +66,7 @@ $('#connect').onclick = async () => {
     if (action === 'connect' && !result.connected) throw Error();
   } catch {
     status(false);
-    error.textContent = 'Install the Windows companion from GitHub, then press Connect again.';
+    error.textContent = 'Your browser could not reach the companion. Check that the matching Windows build is installed and try Connect again.';
     error.hidden = false;
   } finally {
     $('#connect').disabled = false;
