@@ -30,12 +30,45 @@ async function focusView(key) {
   await chrome.windows.update(tab.windowId, { focused: true });
 }
 
+let sampling,
+  again = false;
+function refresh(delay = 24) {
+  if (!connected) return;
+  if (sampling === port) {
+    again = true;
+    return;
+  }
+  clearTimeout(timer);
+  const active = port;
+  timer = setTimeout(async () => {
+    sampling = active;
+    try {
+      await sample(active);
+    } catch {
+      if (port === active) stop();
+    } finally {
+      if (sampling === active) sampling = null;
+      if (active === port) {
+        refresh(again ? 24 : 420);
+        again = false;
+      }
+    }
+  }, delay);
+}
+chrome.tabs.onRemoved.addListener((id) => {
+  if (views.some((v) => v.id === id)) refresh();
+});
+chrome.tabs.onUpdated.addListener((id, change, tab) => {
+  if (change.status && tab.url?.startsWith('https://play.gota.io/')) refresh();
+});
 async function sample(active) {
   if (active !== port || !connected) return;
   const games = await chrome.tabs.query({ url: gameURL });
   const current = games
     .filter((t) => !t.incognito)
-    .sort((a, b) => a.id - b.id)
+    .sort(
+      (a, b) => Number(matchStatus(b.id).leader) - Number(matchStatus(a.id).leader) || a.id - b.id,
+    )
     .slice(0, 4);
   if (active !== port) return;
   if (!current.length && views.length) {
@@ -44,12 +77,13 @@ async function sample(active) {
   }
   const snapshot = await Promise.all(
     current.map(async (tab) => {
-      const key = views.find((v) => v.id === tab.id)?.key ?? ++serial;
+      const previous = views.find((v) => v.id === tab.id);
+      const key = previous?.key ?? ++serial;
       const stats = await Promise.race([
         sendTab(tab.id, { type: 'stats' }),
-        new Promise((resolve) => setTimeout(() => resolve(null), 600)),
+        new Promise((resolve) => setTimeout(() => resolve(undefined), 220)),
       ]);
-      return { id: tab.id, key, stats };
+      return { id: tab.id, key, stats: stats === undefined ? previous?.stats : stats };
     }),
   );
   if (active !== port) return;
@@ -58,20 +92,14 @@ async function sample(active) {
     type: 'snapshot',
     views: views.map(({ id, key, stats }) => ({ key, ...stats, ...matchStatus(id) })),
   });
-  timer = setTimeout(
-    () =>
-      sample(active).catch(() => {
-        if (port === active) stop();
-      }),
-    850,
-  );
 }
 
 function showViews(message) {
   if (!Array.isArray(message.views) || message.views.length !== views.length) return;
   if (views.some((v, i) => v.key !== message.views[i]?.key)) return;
+  const rows = message.views.map((row, i) => ({ ...row, ...matchStatus(views[i].id) }));
   for (const [self, v] of views.entries()) {
-    sendTab(v.id, { type: 'dock', views: v.stats ? message.views : [], self });
+    sendTab(v.id, { type: 'dock', views: v.stats ? rows : [], self });
   }
 }
 function connect() {
@@ -96,9 +124,7 @@ function connect() {
         connected = true;
         resolve(true);
         notify();
-        sample(active).catch(() => {
-          if (port === active) stop();
-        });
+        refresh(0);
       } else if (connected && msg.type === 'views') showViews(msg);
       else if (connected && msg.type === 'pause') stopAll();
       else if (connected && msg.type === 'toggle') {
@@ -133,7 +159,9 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
       message.action === 'stopAll' ||
       views.some((view) => view.id === id)
     )
-      control(id, message.action).catch(() => {});
+      control(id, message.action)
+        .catch(() => {})
+        .finally(() => refresh());
     return;
   }
   if (sender.url !== chrome.runtime.getURL('popup.html')) return;

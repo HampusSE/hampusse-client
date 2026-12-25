@@ -1,7 +1,7 @@
 const fixture = `<!DOCTYPE html>
 <style>body{margin:0;background:#10130f;color:#e2ee78}.top-left{visibility:hidden}#main,#popup-party,#context-menu{position:relative;z-index:5}canvas#canvas{position:absolute;top:0;left:0} .playing{display:none}</style>
 <div id="main" class="playing"><input id="name-box"><button id="btn-play">Play</button><button id="btn-spec">Spectate</button>
-<table><tbody id="servers-body-eu"><tr class="server-row server-selected"><td class="server-table-name">Beta2</td></tr></tbody></table>
+<table><tbody id="servers-body-eu"><tr id="s_Beta2" class="server-selected"><td>Beta2, Rush Split (128x)</td></tr></tbody></table>
 </div>
 <div class="chat-name" data-player-id="501">Mate</div>
 <div id="context-menu" hidden><button id="menu-invite">Invite</button></div>
@@ -26,20 +26,20 @@ function confirmParty(){
 if(player===501){
  ui('main').className='';
  ui('pCells').querySelector('span').textContent='0/384';
- ui('pServer').querySelector('span').textContent='Other';
+ ui('pServer').querySelector('span').textContent='';
  ui('pId').querySelector('span').textContent='501';
 }
-document.querySelector('.server-row').onclick=()=>{window.joins++;ui('pServer').querySelector('span').textContent='Beta2'};
+ui('s_Beta2').onclick=()=>{window.joins++;ui('pServer').querySelector('span').textContent='Beta2'};
 ui('btn-play').onclick=()=>{ui('main').className='playing';ui('pCells').querySelector('span').textContent='1/384'};
 ui('btn-spec').onclick=()=>{ui('main').className='playing';window.scouting=true};
 document.querySelector('.chat-name').oncontextmenu=e=>{
- e.preventDefault();ui('context-menu').hidden=false;ui('context-menu').dataset.playerId='501';
+ e.preventDefault();setTimeout(()=>{ui('context-menu').hidden=false;ui('context-menu').dataset.playerId='501'},90);
 };
 ui('menu-invite').onclick=()=>{window.invited++;ui('context-menu').hidden=true;channel.postMessage('invite')};
 channel.onmessage=({data})=>{
  if(data==='confirmed')confirmParty();
  if(data==='invite'&&player===501){
- ui('popup-party').dataset.senderId='999';
+ ui('popup-party-text').dataset.senderId='999';
  ui('popup-party').hidden=false;
  }
 };
@@ -68,8 +68,8 @@ mF.setupGame=function(){
   const prey={id:7,owner:77,x:163,y:13,r:38};
   const players=[own,prey];
   window.presses=[];
-  let aim=null, step=0;window.moves=0;
-  addEventListener("mousemove",e=>{window.moves++;aim=[e.clientX,e.clientY]});
+  let aim=null, step=0;window.moves=0;window.manualMoves=0;
+  addEventListener("mousemove",e=>{window.moves++;if(e.clientY===443)window.manualMoves++;aim=[e.clientX,e.clientY]});
   addEventListener("keydown",e=>{
     if(e.code!=="Space")return;
     presses.push(aim);
@@ -78,7 +78,13 @@ mF.setupGame=function(){
     w[16+7*8+6]=0;
     document.querySelector('#pCells span').textContent='2/384';
   });
-  const update=()=>{
+  window.preparePass=()=>{
+    for(const c of players)w[16+c.id*8+6]=0;
+    players.splice(0,players.length,{id:3,owner:500,x:10,y:13,r:106},{id:31,owner:501,x:220,y:13,r:100});
+    ui('pCells').querySelector('span').textContent='1/384';
+    window.presses=[];
+  };
+  const update=()=>{if(window.freeze)return;
     prey.x=163+Math.round(Math.sin(step++/8)*9);
     const data=new ArrayBuffer(17), v=new DataView(data);
     v.setUint8(0,2);

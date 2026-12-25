@@ -1,3 +1,4 @@
+import { handoff } from './handoff.mjs';
 import { SplitReads, intercept } from './bursts.mjs';
 import { formation } from './team.mjs';
 import { readMode } from './mode.mjs';
@@ -99,6 +100,9 @@ function route(own, nearby, bounds, wanted, previous) {
     choice = wanted;
   const danger = nearby.some((o) => o.gap < o.r * 0.9);
   const wall = !!bounds && own.some((p) => edges(p, bounds) < p.radius * 1.6);
+  // A clear path needs no angular sampling.
+  if (!nearby.length && (!bounds || own.every((p) => edges(p, bounds) > p.radius * 3.5)))
+    return { direction: wanted, danger: false, wall: false };
   for (let i = 0; i < 32; i++) {
     const angle = (i * Math.PI) / 16,
       dir = { x: Math.cos(angle), y: Math.sin(angle) };
@@ -212,6 +216,8 @@ class Pilot {
     this.count = null;
     this.lastNetwork = 0;
     this.misses = 0;
+    this.passCount = 0;
+    this.passUntil = 0;
     this.chase = null;
   }
   suspend() {
@@ -224,6 +230,7 @@ class Pilot {
   sent(decision, now) {
     this.gate.fired(decision.cooldown, now);
     this.pending = { ...decision.outcome, at: now };
+    if (decision.pass) this.passCount++;
     this.recoverUntil = now + 600;
   }
   update(state, f, allies = [], now = Date.now(), team = null) {
@@ -256,7 +263,17 @@ class Pilot {
     }
     if (this.pending && now - this.pending.at >= 750) {
       const p = this.pending;
-      if (now - p.at < 2200 && mass(own) < p.mass * 1.025) {
+      if (p.received) {
+        const gained =
+          team?.ally === p.owner &&
+          team.partyConfirmed &&
+          team.lead.radius ** 2 >= p.received + p.mass * 0.3;
+        const sent = mass(own) <= p.mass * 0.68;
+        if (!gained || !sent || this.passCount >= 3) {
+          this.passUntil = now + 12000;
+          this.passCount = 0;
+        }
+      } else if (now - p.at < 2200 && mass(own) < p.mass * 1.025) {
         this.misses = Math.min(this.misses + 1, 4);
         this.blocked.set(p.owner, now + 3000 * this.misses);
       } else this.misses = 0;
@@ -279,6 +296,24 @@ class Pilot {
     let goal = objective(own, other, f, r, this.target, now, now < this.recoverUntil, this.blocked);
     if (openings && now >= this.recoverUntil && r.hunt && goal.reason !== 'Regrouping')
       goal = openings;
+    if (
+      team &&
+      !this.pending &&
+      now >= Math.max(this.passUntil, this.gate.until, this.recoverUntil)
+    ) {
+      const pass = handoff(team, state, f);
+      if (pass) {
+        if (pass.action === 'move') {
+          this.gate.reset();
+          return pass;
+        }
+        const aim = { ...pass, action: 'move' };
+        if (f.networkAt <= this.lastNetwork) return aim;
+        this.lastNetwork = f.networkAt;
+        if (!this.gate.observe(pass, state.observedAt, 3, now)) return aim;
+        return { ...pass, action: 'split', reason: 'Passing mass' };
+      }
+    }
     if (r.hunt) goal = formation(team, goal, other);
     else if (team) goal = formation(team, goal, []);
     if (goal.serverId && goal.serverId !== this.chase?.id) {
@@ -295,6 +330,7 @@ class Pilot {
     this.target = goal.serverId;
     const steer = {
       action: 'move',
+      urgent: path.danger || path.wall,
       reason: path.danger ? 'Escaping' : path.wall ? 'Avoiding edge' : goal.reason,
       aim: projectedAim(path.direction, f),
       targetId: path.danger ? null : goal.targetId,
@@ -334,6 +370,7 @@ class Pilot {
     const aim = {
       ...steer,
       aim: plan.aim,
+      precise: true,
       reason: bursts.get(target.ownerId)?.pieces.has(target.serverId) ? 'Countering' : 'Lining up',
       targetId: target.id,
     };

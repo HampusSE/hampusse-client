@@ -144,7 +144,7 @@ export function installStateInspector() {
     snapshot: () => Array.from(cells.values()),
     state: () => {
       // A background tab can stop painting while its server feed is still active.
-      if (document.hidden && Date.now() - observedAt >= 100) render(false);
+      if (Date.now() - observedAt >= 50) render(false);
       return { ...ownershipState, observedAt, error, cells: Array.from(cells.values()) };
     },
     setDisplay: (options) => {

@@ -9,6 +9,11 @@ async function run() {
   if (!dir) throw Error('Use tests/linked.ps1');
   const ext = path.join(dir, 'extension');
   fs.cpSync('extension', ext, { recursive: true, filter: (f) => path.basename(f) !== '_metadata' });
+  const uiFile = path.join(ext, 'dock.js');
+  fs.writeFileSync(
+    uiFile,
+    fs.readFileSync(uiFile, 'utf8').replace(/mode:\s*'closed'/, "mode: 'open'"),
+  );
   const manifest = require('../extension/manifest.json');
   // The headless browser can't interact with the permission prompt.
   manifest.permissions.push('nativeMessaging');
@@ -61,7 +66,12 @@ async function run() {
     const box = await bar.boundingBox();
     assert(box.width > 100);
     const p = players[0];
-    await p.mouse.click(box.x + box.width / 2, box.y + box.height - 17);
+    const button = (page, action) => page.locator('#hse-dock [data-id="' + action + '"]');
+    const auto = (page, on) =>
+      button(page, 'toggle')
+        .filter({ hasText: on ? 'Auto on' : 'Auto off' })
+        .waitFor();
+    await button(p, 'link').click();
     await p
       .locator('#hampusse-state-rings')
       .waitFor({ timeout: 9000 })
@@ -73,6 +83,15 @@ async function run() {
     await p.keyboard.press('F2');
     await delay(600);
     assert.deepEqual(await p.evaluate(() => presses), []);
+    await auto(p, true);
+    await p.mouse.move(42, 443);
+    assert.equal(await p.evaluate(() => manualMoves), 0);
+    await p.keyboard.press('F2');
+    await auto(p, false);
+    await p.mouse.move(45, 443);
+    assert.equal(await p.evaluate(() => manualMoves), 1);
+    await button(p, 'toggle').click();
+    await auto(p, true);
     await p.screenshot({ path: 'test-results/auto.png' });
     await p.locator('#chat').focus();
     await p.evaluate(() => (document.querySelector('#pMode span').textContent = ''));
@@ -96,9 +115,11 @@ async function run() {
       greenPieces.every((g) => g > 160),
       greenPieces.join(','),
     );
-    const controls = await bar.boundingBox();
+    await auto(p, false);
+    await p.mouse.move(50, 443);
+    assert.equal(await p.evaluate(() => manualMoves), 2);
     const opened = ctx.waitForEvent('page');
-    await p.mouse.click(controls.x + controls.width / 2, controls.y + 60);
+    await button(p, 'mate').click();
     const mate = await opened;
     await mate.waitForURL('https://play.gota.io/');
     await mate.waitForFunction(
@@ -112,14 +133,49 @@ async function run() {
     });
     await delay(800);
     assert.equal(await mate.evaluate(() => accepted), 0);
-    await mate.evaluate(() => (document.getElementById('popup-party').dataset.senderId = '500'));
+    await mate.evaluate(
+      () => (document.getElementById('popup-party-text').dataset.senderId = '500'),
+    );
     await mate.waitForFunction(() => accepted === 1);
     assert.equal(await p.evaluate(() => invited), 1);
     const map = p.locator('[data-widget=radar] header');
     await map.filter({ hasText: '2 views' }).waitFor();
     await p.screenshot({ path: 'test-results/shared.png' });
+    await auto(mate, false);
+    await button(p, 'toggle').click();
+    await auto(p, true);
+    await auto(mate, false);
+    await button(p, 'toggle').click();
+    await auto(p, false);
+    await button(mate, 'toggle').click();
+    await auto(mate, true);
     await mate.evaluate(() => (document.querySelector('#pMode span').textContent = ''));
     await mate.waitForFunction(() => window.moves > 2);
+    await p.bringToFront();
+    // Simulate the renderer pausing animation frames while packets keep arriving.
+    await mate.evaluate(() => {
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+      window.requestAnimationFrame = () => 0;
+      window.baseline = window.moves;
+    });
+    await mate.waitForFunction(() => window.moves > window.baseline + 5, null, { polling: 60 });
+    await mate.evaluate(() => (window.freeze = true));
+    await delay(550);
+    const frozen = await mate.evaluate(() => window.moves);
+    await delay(400);
+    assert.equal(await mate.evaluate(() => window.moves), frozen);
+    await mate.evaluate(() => (window.freeze = false));
+    await mate.waitForFunction((n) => window.moves > n, frozen, { polling: 60 });
+    console.log(
+      'Unfocused player kept moving with painting suspended, paused on stale packets and resumed.',
+    );
+    await p.evaluate(() => window.preparePass());
+    await mate.evaluate(() => window.preparePass());
+    await mate.waitForFunction(() => window.presses.length > 0, null, { polling: 50 });
+    assert.deepEqual(await mate.evaluate(() => presses), [[510, 263]]);
+    assert.deepEqual(await p.evaluate(() => presses), []);
+    console.log('Background support split towards the verified manual player.');
+
     await p.keyboard.press('F8');
     await delay(350);
     const stopped = await mate.evaluate(() => window.moves);
@@ -132,8 +188,21 @@ async function run() {
     );
     await mate.close();
     await delay(1000);
+    await p.keyboard.press('F2');
+    await auto(p, true);
+    const nextWindow = ctx.waitForEvent('page');
+    await button(p, 'mate').click();
+    const next = await nextWindow;
+    await next.waitForURL('https://play.gota.io/');
+    await auto(next, true);
+    await p.keyboard.press('F2');
+    await auto(p, false);
+    await auto(next, true);
+    await next.close();
+    await p.keyboard.press('F2');
+    await auto(p, true);
     const scoutWindow = ctx.waitForEvent('page');
-    await p.mouse.click(controls.x + controls.width / 2 + 74, controls.y + 60);
+    await button(p, 'scout').click();
     const scout = await scoutWindow;
     await scout.waitForURL('https://play.gota.io/');
     await scout.waitForFunction(() => window.scouting === true);
@@ -148,8 +217,12 @@ async function run() {
     console.log('Scout spectated, stayed manual and detached on navigation. F8 stopped teammate.');
     await scout.close();
     await delay(1000);
-    const dock = await bar.boundingBox();
-    await players[0].mouse.click(dock.x + dock.width / 2 + 29, dock.y + 19);
+    await button(p, 'unlink').click();
+    await button(p, 'link').waitFor();
+    await p.locator('#hampusse-state-rings').waitFor({ state: 'detached' });
+    await p.mouse.move(60, 443);
+    assert.equal(await p.evaluate(() => manualMoves), 3);
+    await bar.locator('nav button').nth(1).click();
     for (let i = 0; i < 30 && !(await players[1].evaluate(() => !document.hidden)); i++)
       await delay(60);
     assert(await players[1].evaluate(() => !document.hidden));

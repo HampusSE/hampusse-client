@@ -86,7 +86,8 @@ test('respect a different active party, duplicate identity and manual naming', a
   assert.equal(await tick(), 'Waiting for IDs');
   Object.assign(mate.info, { menu: true, live: false, server: 'Other' });
   mate.setup.manualName = true;
-  assert.equal(await tick(), 'Join Beta2');
+  mate.info.nameFocus = true;
+  assert.equal(await tick(), 'Typing');
   assert.equal(actions.length, 0);
 });
 test('cancel stops in-flight setup before any clicks', async () => {
@@ -95,4 +96,39 @@ test('cancel stops in-flight setup before any clicks', async () => {
   mate.setup.cancelled = true;
   await attempt;
   assert.equal(actions.length, 0);
+});
+
+test('after a name edit the player still joins the selected server and keeps that name', async () => {
+  const { tick, actions, mate } = pair();
+  Object.assign(mate.info, { menu: true, live: false, server: '', nameFocus: false });
+  mate.setup.manualName = true;
+  await tick();
+  await tick();
+  assert.deepEqual(
+    actions.map((a) => a.action),
+    ['connect'],
+  );
+  assert.equal(actions[0].data.server, 'Beta2');
+  mate.info.server = 'Beta2';
+  await tick();
+  assert.equal(actions[1].action, 'spawn');
+  assert.equal(actions[1].data.name, undefined);
+});
+test('reverse party invite is scoped to the two linked IDs and never double accepted', async () => {
+  const { tick, actions, host, mate } = pair();
+  const original = host.session.party;
+  host.session.party = (action, data) => (action === 'invite' ? false : original(action, data));
+  assert.equal(await tick(), 'Invite sent');
+  assert.equal(actions[0].id, 28);
+  assert.equal(actions[0].data.other, 12);
+  host.info.pending = true;
+  await tick();
+  await tick();
+  assert.equal(actions.length, 2);
+  assert.equal(actions[1].action, 'accept');
+  assert.equal(actions[1].data.other, 28);
+  host.info.pending = false;
+  host.info.members = [28];
+  mate.info.members = [12];
+  assert.equal(await tick(), 'In party');
 });

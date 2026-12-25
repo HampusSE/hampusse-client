@@ -8,11 +8,18 @@ export function nativeAction(action, data, frame) {
     Number(
       el('pId')?.querySelector('span')?.textContent || idText.match(/\bID\s*:\s*(\d+)/i)?.[1],
     ) || 0;
-  const selected = document.querySelector('.server-row.server-selected');
+  const selected = document.querySelector('.server-selected, [id^="s_"][aria-selected=true]');
   const rowName = (row) =>
-    (row?.querySelector('.server-table-name') || row?.cells?.[0])?.textContent?.trim() || '';
-  const region = (row) => row?.closest('tbody')?.id || '';
+    row?.dataset.server ||
+    row?.querySelector('.server-table-name')?.textContent?.trim() ||
+    (row?.id.startsWith('s_') ? row.id.slice(2) : row?.cells?.[0]?.textContent?.trim()) ||
+    '';
+  const region = (row) =>
+    row?.closest('[data-region]')?.dataset.region || row?.closest('tbody')?.id || '';
   const server = el('pServer')?.querySelector('span')?.textContent?.trim() || '';
+  const popup = el('popup-party');
+  const inviteButton = popup?.querySelector('#btn-accept, [data-action="accept"]');
+  const pending = shown(popup) && shown(inviteButton);
   const code = el('party-code-input');
   const party = code?.readOnly && /^[a-z0-9_-]{3,48}$/i.test(code.value) ? code.value : '';
   const menu = shown(el('main'));
@@ -28,17 +35,20 @@ export function nativeAction(action, data, frame) {
           document.activeElement?.isContentEditable),
       nameFocus: document.activeElement === el('name-box'),
       region: rowName(selected) === server ? region(selected) : '',
-      pending: shown(el('popup-party')),
+      pending,
       members: [...document.querySelectorAll('#party-panel [data-player-id]')]
         .map((e) => Number(e.dataset.playerId))
         .filter(Number.isSafeInteger),
       live: Number(el('pCells')?.querySelector('span')?.textContent?.split('/')[0]) > 0,
     };
   if (action === 'connect' && menu && data.server) {
-    const candidates = [...document.querySelectorAll('.server-row')].filter(
+    const candidates = [...document.querySelectorAll('.server-row,[id^="s_"]')].filter(
       (row) => rowName(row) === data.server,
     );
-    const rows = data.region ? candidates.filter((row) => region(row) === data.region) : candidates;
+    const rows =
+      data.region && candidates.some((row) => region(row))
+        ? candidates.filter((row) => region(row) === data.region)
+        : candidates;
     if (rows.length !== 1) return false;
     const row = rows[0];
     if (!shown(row)) {
@@ -99,17 +109,47 @@ export function nativeAction(action, data, frame) {
   if (!data.other || id === data.other) return false;
   if (action === 'invite') {
     const context = el('context-menu');
-    if (!context || shown(context) || menu) return false;
+    if (menu || pending) return false;
+    const sendInvite = () => {
+      const invite = el('menu-invite') || context?.querySelector('[data-action="invite"]');
+      const name = el('context-name');
+      const ids = [
+        context?.getAttribute('selected'),
+        context?.dataset.playerId,
+        invite?.dataset.playerId,
+        invite?.dataset.inviteId,
+        name?.dataset.playerId,
+        name?.textContent?.match(/\bID\s*[:#]?\s*(\d+)\b/i)?.[1],
+      ]
+        .filter(Boolean)
+        .map(Number);
+      if (!ids.length || !ids.every((n) => n === data.other) || !shown(invite)) return false;
+      invite.click();
+      return true;
+    };
+    if (shown(context)) return sendInvite();
+    const direct = [...document.querySelectorAll('button[data-invite-id]')].find(
+      (e) => shown(e) && Number(e.dataset.inviteId) === data.other,
+    );
+    if (direct) {
+      direct.click();
+      return true;
+    }
+    if (!context) return false;
     const row = [
       ...document.querySelectorAll(
-        '[data-player-id], .chat-name[data-id], .chat-name[playerid], .chat-name[pid]',
+        '[data-player-id], .chat-name[data-id], .chat-name[playerid], .chat-name[pid], .chat-name[data-playerid], .player-name[data-id]',
       ),
     ].find(
       (e) =>
         shown(e) &&
         !e.closest('.popup-panel') &&
         Number(
-          e.dataset.playerId || e.dataset.id || e.getAttribute('playerid') || e.getAttribute('pid'),
+          e.dataset.playerId ||
+            e.dataset.playerid ||
+            e.dataset.id ||
+            e.getAttribute('playerid') ||
+            e.getAttribute('pid'),
         ) === data.other,
     );
     let target = row,
@@ -138,26 +178,26 @@ export function nativeAction(action, data, frame) {
     target.dispatchEvent(
       new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, ...point }),
     );
-    const invite = el('menu-invite');
-    const chosen = Number(
-      context.getAttribute('selected') || context.dataset.playerId || invite?.dataset.playerId,
-    );
-    if (chosen !== data.other || !shown(invite)) return false;
-    invite.click();
-    return true;
+    return sendInvite();
   }
   if (action === 'accept') {
-    const popup = el('popup-party'),
-      text = el('popup-party-text');
-    if (!shown(popup) || !shown(el('btn-accept')) || !text) return false;
-    const accept = popup.querySelector('#btn-accept');
-    if (!shown(accept)) return false;
-    const ids = [popup, text, accept]
+    if (!pending || !data.sent) return false;
+    const text = el('popup-party-text') || popup;
+    const accept = inviteButton;
+    const ids = [
+      popup,
+      text,
+      accept,
+      ...popup.querySelectorAll(
+        '[data-player-id],[data-inviter-id],[data-sender-id],[playerid],.chat-name[data-id]',
+      ),
+    ]
       .flatMap((e) => [
         e.dataset.playerId,
         e.dataset.senderId,
         e.dataset.inviterId,
         e.getAttribute('playerid'),
+        e.matches('.chat-name') && e.dataset.id,
       ])
       .filter(Boolean)
       .map(Number);
@@ -219,7 +259,11 @@ export async function setupMate(host, mate) {
   try {
     const [a, b] = await Promise.all([act(host, 'info'), act(mate, 'info')]);
     if (!a || !b || !current()) return;
-    if (b.typing || (mate.editing && !b.pending && (!b.nameFocus || setup.manualName)))
+    if (
+      b.typing ||
+      (b.nameFocus && setup.manualName) ||
+      (mate.editing && !b.pending && !b.nameFocus)
+    )
       return status('Typing');
     if (!a.server) return status('Choose P1 server');
     const target = JSON.stringify([a.region, a.server]);
@@ -227,23 +271,28 @@ export async function setupMate(host, mate) {
       setup.target = target;
       setup.connects = 0;
       setup.connectAt = 0;
+      setup.lookups = 0;
       setup.spawned = false;
       setup.plays = 0;
       setup.playAt = 0;
       setup.key = null;
     }
     if (a.server !== b.server || (a.region && b.region && a.region !== b.region)) {
-      if (b.live || !b.menu || !setup.spawn || setup.manualName) return status('Join ' + a.server);
-      if (setup.connects >= 3) return status('Select ' + a.server);
+      if (b.live || !b.menu || !setup.spawn) return status('Join ' + a.server);
+      if (setup.connects >= 3 || setup.lookups >= 30) return status('Select ' + a.server);
       if (now >= setup.connectAt) {
-        setup.connectAt = now + 2500;
-        if (await act(mate, 'connect', { server: a.server, region: a.region })) setup.connects++;
+        setup.lookups++;
+        setup.connectAt = now + 650;
+        if (await act(mate, 'connect', { server: a.server, region: a.region })) {
+          setup.connects++;
+          setup.connectAt = now + 2500;
+        }
       }
       return status('Connecting to ' + a.server);
     }
     const scout = setup.role === 'scout';
     if (!b.live && b.menu) {
-      if (!setup.spawn || setup.manualName || setup.spawned || setup.plays >= 2)
+      if (!setup.spawn || setup.spawned || setup.plays >= 2)
         return status(scout ? 'Press Spectate' : 'Press Play');
       if (now >= setup.playAt) {
         setup.playAt = now + 4000;
@@ -251,14 +300,14 @@ export async function setupMate(host, mate) {
           await act(mate, scout ? 'scout' : 'spawn', {
             server: b.server,
             id: b.id,
-            name: setup.name,
+            name: setup.manualName ? undefined : setup.name,
           })
         )
           setup.plays++;
       }
       return status('Joining');
     }
-    if (b.live || scout) setup.spawned = true;
+    if (b.live || (scout && setup.plays > 0)) setup.spawned = true;
     if (scout) return status('Spectating');
     if (!a.id || !b.id || a.id === b.id) return status('Waiting for IDs');
     if (!sameLobby(host, mate, a, b)) return status('Waiting for lobby');
@@ -268,7 +317,8 @@ export async function setupMate(host, mate) {
       setup.party = { attempts: 0, next: 0 };
     }
     const party = setup.party;
-    if (b.party && b.party !== a.party) return status('Check party');
+    if (b.party && b.party !== a.party && !(party.reverse && now < party.next && !a.party))
+      return status('Check party');
     if (
       (a.party && a.party === b.party) ||
       (a.members.includes(b.id) && b.members.includes(a.id))
@@ -277,21 +327,21 @@ export async function setupMate(host, mate) {
       return status('In party');
     }
     if (party.confirmed) return status('Party ended');
-    const remote = {
-      id: b.id,
-      server: b.server,
-      other: a.id,
-      sent: party.attempts > 0 && now < party.next,
-    };
-    if (b.pending) {
-      if (!remote.sent || !current()) return status('Check invite');
-      if (!party.accepted && (await act(mate, 'accept', remote))) party.accepted = true;
+    const sent = party.attempts > 0 && now < party.next;
+    const remote = { id: b.id, server: b.server, other: a.id, sent };
+    const local = { id: a.id, server: a.server, other: b.id, sent };
+    if (b.pending || a.pending) {
+      if (!sent || !current() || a.typing || (party.reverse ? !a.pending : !b.pending))
+        return status('Check invite');
+      if (
+        !party.accepted &&
+        (await act(party.reverse ? host : mate, 'accept', party.reverse ? local : remote))
+      )
+        party.accepted = true;
       return status(party.accepted ? 'Invite accepted' : 'Check invite');
     }
-    if (party.accepted) return status('Confirming membership');
-    if (!current() || a.typing || host.editing || a.menu || a.pending)
-      return status('Waiting for P1');
-    if (now < party.next) return status('Joining party');
+    if (!current() || a.typing || host.editing || a.menu) return status('Waiting for P1');
+    if (now < party.next) return status(party.accepted ? 'Confirming membership' : 'Joining party');
     if (party.attempts >= 2) return status('Check party');
     if (a.party && !party.requested) {
       party.requested = await act(mate, 'join', { ...remote, party: a.party });
@@ -301,13 +351,21 @@ export async function setupMate(host, mate) {
       }
     }
     if (!current() || !sameLobby(host, mate, a, b)) return;
-    const invited = await act(host, 'invite', { id: a.id, server: a.server, other: b.id });
+    if (now < (party.lookupAt || 0)) return;
+    party.lookupAt = now + 750;
+    let invited = await act(host, 'invite', local);
+    party.reverse = false;
+    if (!invited && !a.party && !b.party && current() && sameLobby(host, mate, a, b)) {
+      invited = await act(mate, 'invite', remote);
+      party.reverse = !!invited;
+    }
     if (invited) {
       party.attempts++;
+      party.accepted = false;
       party.next = now + 12000;
       return status('Invite sent');
     }
-    return status('Waiting for teammate');
+    return status('Move within sight to invite');
   } finally {
     setup.busy = false;
   }

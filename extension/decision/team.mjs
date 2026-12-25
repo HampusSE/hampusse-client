@@ -43,6 +43,19 @@ function pairing(a, b, now = Date.now()) {
   const support = !b.auto || (a.auto && a.index > b.index);
   return {
     ally,
+    partner: {
+      cells: peer.state.cells,
+      count: peer.f.count,
+      party: peer.f.partyHash,
+      ping: peer.f.ping,
+      obstacles: peer.f.obstacles,
+      disrupted: peer.f.disrupted,
+      recovering:
+        b.driver?.pilot?.passUntil > now ||
+        b.driver?.pilot?.recoverUntil > now ||
+        !!b.driver?.pilot?.pending,
+      busy: !!peer.f.editing || b.editing || b.driver?.checking || b.driver?.down,
+    },
     partyConfirmed: !!local.f.partyHash && local.f.partyHash === peer.f.partyHash,
     lead: peer.lead,
     pieces: peer.own,
@@ -144,6 +157,7 @@ function squad(client, clients, now = Date.now()) {
   const team = mates[0] || null;
   if (team) {
     for (const m of mates.slice(1)) {
+      team.partner = null;
       team.pieces.push(...m.pieces);
       team.partyConfirmed = team.partyConfirmed && m.partyConfirmed;
       for (const id of m.reserved) team.reserved.add(id);

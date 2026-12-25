@@ -20,6 +20,7 @@ export function playable(tab) {
 export class Session {
   constructor(tabId) {
     this.target = { tabId };
+    this.moveEpoch = 0;
     this.closed = false;
     this.attached = false;
     this.command = async (method, params = {}) => {
@@ -47,6 +48,8 @@ export class Session {
           "location.origin==='https://play.gota.io' && document.querySelector('#canvas') && document.querySelector('#pServer span') ? Array.prototype : null",
       });
       if (!proto.result.objectId) return false;
+      const memory = await findGameMemory(cmd);
+      if (!memory) throw Error('Waiting for game connection');
       const arrays = await cmd('Runtime.queryObjects', {
         prototypeObjectId: proto.result.objectId,
         objectGroup: group,
@@ -73,8 +76,6 @@ export class Session {
         }.toString(),
       });
       if (!camera.result.objectId) return false;
-      const memory = await findGameMemory(cmd);
-      if (!memory) throw Error('Waiting for game connection');
       const controller = await cmd('Runtime.callFunctionOn', {
         objectId: camera.result.objectId,
         functionDeclaration: install,
@@ -127,8 +128,16 @@ export class Session {
       await this.command('Runtime.releaseObjectGroup', { objectGroup: 'party' }).catch(() => {});
     }
   }
-  move(x, y) {
-    return this.command('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+  async move(x, y) {
+    const epoch = this.moveEpoch;
+    const allowed = await chrome.tabs.sendMessage(
+      this.target.tabId,
+      { type: 'aim', x, y },
+      { frameId: 0 },
+    );
+    if (!allowed || epoch !== this.moveEpoch || this.closed) return false;
+    await this.command('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+    return true;
   }
   space(down) {
     return this.command('Input.dispatchKeyEvent', {

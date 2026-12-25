@@ -1,6 +1,39 @@
 import { Pilot } from './pilot.mjs';
 import { readMode } from './mode.mjs';
 
+// Follow the shortest arc around the camera. A reversal shouldn't cross the stop point.
+export function turn(previous, decision, frame) {
+  const { aim } = decision;
+  const cx = frame.width / 2,
+    cy = frame.height / 2;
+  const dx = aim.x - cx,
+    dy = aim.y - cy;
+  const at = frame.observedAt;
+  const target = { angle: Math.atan2(dy, dx), radius: Math.hypot(dx, dy), at, aim };
+  if (
+    !previous ||
+    decision.urgent ||
+    decision.action === 'split' ||
+    target.radius < 4 ||
+    previous.radius < 4 ||
+    at <= previous.at ||
+    at - previous.at > 160
+  )
+    return target;
+  const dt = at - previous.at;
+  const fast = decision.precise || decision.pass || decision.reason === 'Intercepting';
+  const delta = target.angle - previous.angle;
+  const arc = Math.atan2(Math.sin(delta), Math.cos(delta));
+  const weight = 1 - Math.exp(-dt / (fast ? 20 : 70));
+  const limit = dt * (fast ? 0.047 : 0.018);
+  const angle = previous.angle + Math.max(-limit, Math.min(limit, arc * weight));
+  const radius = previous.radius + (target.radius - previous.radius) * weight;
+  const x = cx + Math.cos(angle) * radius,
+    y = cy + Math.sin(angle) * radius;
+  if (x < 0 || y < 0 || x >= frame.width || y >= frame.height) return target;
+  return { angle, radius, at, aim: { x, y } };
+}
+
 class Driver {
   constructor(input, tracker, allowed, notify, canAttack = () => true) {
     this.canAttack = canAttack;
@@ -20,6 +53,8 @@ class Driver {
   }
   pause(reset = false) {
     this.epoch++;
+    this.heading = null;
+    this.input.moveEpoch = this.epoch;
     this.release();
     this.tracker.targetId = null;
     if (reset) this.pilot.reset();
@@ -31,8 +66,7 @@ class Driver {
     const x = Math.round(aim.x),
       y = Math.round(aim.y);
     if (x < 0 || y < 0 || x >= frame.width || y >= frame.height) return false;
-    await this.input.move(x, y);
-    return true;
+    return (await this.input.move(x, y)) !== false;
   }
   async tick() {
     if (!this.allowed()) {
@@ -50,10 +84,16 @@ class Driver {
       Date.now(),
       t.team,
     );
+    if (result.reason === 'Waiting for update') return;
     t.targetId = result.targetId ?? null;
     this.status = result.reason;
-    if (result.action === 'wait' || !(await this.move(result.aim, f)) || epoch !== this.epoch)
+    if (result.action === 'wait') {
+      this.heading = null;
       return;
+    }
+    const next = turn(this.heading, result, f);
+    if (!(await this.move(next.aim, f)) || epoch !== this.epoch) return;
+    this.heading = next;
     if (result.action !== 'split') return;
     this.checking = true;
     try {
@@ -62,15 +102,15 @@ class Driver {
         epoch === this.epoch &&
         this.allowed() &&
         this.tracker.radarSnapshot === f &&
-        this.canAttack(result.outcome.owner, f);
+        this.canAttack(result.outcome.owner, f, result);
       await new Promise((resolve) => setTimeout(resolve, 10));
       if (!current()) return;
       const snapshot = await this.input.read();
       if (
         !snapshot ||
-        snapshot.hidden ||
         snapshot.editing ||
         snapshot.menu ||
+        (result.pass && (!snapshot.party || snapshot.party !== f.partyHash)) ||
         !snapshot.alive ||
         !snapshot.ownershipVerified ||
         snapshot.error ||

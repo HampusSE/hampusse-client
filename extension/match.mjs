@@ -1,3 +1,4 @@
+import { handoff } from './decision/handoff.mjs';
 import { Session, playable } from './tracking/session.mjs';
 import { CellStore } from './tracking/cell-store.mjs';
 import { RadarStore } from './tracking/radar-store.mjs';
@@ -47,6 +48,8 @@ export function status(id) {
   const game = games.get(id);
   return {
     scout: game?.role === 'scout',
+    opening: pending.has(id),
+    leader: !!game && primary === game,
     linked: !!game,
     auto: !!game?.auto,
     tracked: game?.tracker.store.read().cells.length || 0,
@@ -101,6 +104,21 @@ function create(id, setup) {
     nextScan: 0,
     sent: 0,
   };
+  const pairedOrWaiting = (f) => {
+    if (!game.setup) return true;
+    const peer = primary?.tracker.radarSnapshot;
+    if (!peer || peer.lobby !== f.lobby) return false;
+    if (pairing(game, primary)) return true;
+    // A respawning leader should not leave a live support player stranded.
+    return (
+      peer.count === 0 &&
+      !peer.alive &&
+      peer.selfOwnerId !== f.selfOwnerId &&
+      Date.now() - peer.observedAt <= 210 &&
+      Date.now() - peer.networkAt <= 210 &&
+      (!peer.partyHash || !f.partyHash || peer.partyHash === f.partyHash)
+    );
+  };
   const allowed = () => {
     const f = tracker.radarSnapshot;
     return (
@@ -110,9 +128,9 @@ function create(id, setup) {
       !game.isDestroyed() &&
       f &&
       !f.menu &&
-      !f.hidden &&
+      (!f.hidden || (f.networkAt && Date.now() - f.networkAt <= 210)) &&
       !f.editing &&
-      (!game.setup || (primary && pairing(game, primary)))
+      pairedOrWaiting(f)
     );
   };
   game.driver = new Driver(
@@ -120,8 +138,19 @@ function create(id, setup) {
     tracker,
     allowed,
     () => {},
-    (owner, f) => {
+    (owner, f, result) => {
       const group = squad(game, players());
+      if (result.pass) {
+        if (
+          group.uncertain ||
+          group.allies.length !== 1 ||
+          group.team?.ally !== owner ||
+          !group.team.support
+        )
+          return false;
+        const pass = handoff(group.team, tracker.store.read(), f);
+        return pass?.action === 'candidate' && pass.key === result.key;
+      }
       return (
         !group.uncertain &&
         !group.allies.includes(owner) &&
@@ -144,14 +173,37 @@ function create(id, setup) {
             ? game.driver.status
             : mode + ' · ' + f.cells.length + ' cells'
           : game.label;
+    const joining = game === primary && (opening || pending.values().next().value?.action);
+    const child =
+      game === primary &&
+      players().find(
+        (g) =>
+          g.setup?.label &&
+          g.role !== 'scout' &&
+          !g.setup.cancelled &&
+          g.setup.label !== 'In party',
+      );
     send(id, {
+      pending: joining || '',
+      retry:
+        primary !== game &&
+        game.role === 'player' &&
+        (!game.setup ||
+          game.setup.cancelled ||
+          ['Check party', 'Party ended', 'Press Play'].includes(game.setup.label) ||
+          game.setup.label?.startsWith('Select ')),
       linked: true,
       auto: game.auto,
+      steering: !!(f && !f.menu && f.count > 0 && !game.isDestroyed()),
       rings: game.rings,
       role: game.role,
       leader: primary === game,
       label,
-      team: game.setup?.label || '',
+      team: joining
+        ? joining === 'mate'
+          ? 'Opening teammate…'
+          : 'Opening scout…'
+        : game.setup?.label || child?.setup.label || '',
       radar: radar.read(id),
     });
   };
@@ -162,7 +214,7 @@ async function observe(game) {
   const { session, tracker, id, driver } = game;
   if (!session.handle) {
     if (Date.now() < game.nextScan) return;
-    game.nextScan = Date.now() + 3500;
+    game.nextScan = Date.now() + 1200;
     if (!(await session.discover())) {
       game.label = 'Waiting for supported renderer';
       return;
@@ -222,7 +274,7 @@ async function observe(game) {
   game.label = f.menu
     ? 'Join a match'
     : f.hidden
-      ? 'Tab paused'
+      ? 'Background · checking feed'
       : !f.hasMemory
         ? 'Rings only · unknown game version'
         : f.cells.length + ' cells · checking owner';
@@ -232,8 +284,15 @@ async function observe(game) {
 async function poll(game) {
   if (!game.ready || game.busy || game.isDestroyed()) return;
   game.busy = true;
+  game.lastPoll = Date.now();
   try {
-    if (game.setup && !game.setup.cancelled && primary && Date.now() - game.setup.at >= 350) {
+    if (
+      game.setup &&
+      !game.setup.cancelled &&
+      primary &&
+      Date.now() - game.setup.at >=
+        (game.setup.party?.confirmed || game.setup.label === 'Spectating' ? 1100 : 350)
+    ) {
       await setupMate(primary, game);
     }
     if (!game.isDestroyed()) await observe(game);
@@ -245,7 +304,7 @@ async function poll(game) {
     radar.remove(game.id);
     game.label =
       e.message === 'Waiting for game connection' ? e.message : 'Waiting for compatible scene';
-    game.nextScan = Date.now() + 3500;
+    game.nextScan = Date.now() + (game.label === 'Waiting for game connection' ? 1200 : 3500);
     await game.session.reset();
   } finally {
     game.busy = false;
@@ -261,7 +320,11 @@ async function link(id, setup = null) {
     await game.session.attach();
     if (game.isDestroyed()) return;
     game.ready = true;
-    game.timer = setInterval(() => poll(game), 33);
+    game.timer = setInterval(() => {
+      if ((!game.auto || game.tracker.radarSnapshot?.hidden) && Date.now() - game.lastPoll < 26)
+        return;
+      poll(game);
+    }, 16);
     setAuto(game, !!setup?.auto && !setup.cancelled);
     await poll(game);
   } catch (e) {
@@ -280,8 +343,21 @@ async function add(game, role) {
     !['mate', 'scout'].includes(role)
   )
     return;
-  opening = true;
+  if (pending.size) return;
+  const auto = role === 'mate' && game.auto;
+  opening = role;
+  game.publish();
+  let id;
   try {
+    const open = (await chrome.tabs.query({ url: 'https://play.gota.io/*' })).filter(
+      (t) => !t.incognito,
+    );
+    if (game.isDestroyed() || generation !== token) return;
+    if (open.length >= 4) {
+      game.notice = 'Four games open · close one first';
+      game.noticeAt = Date.now();
+      return;
+    }
     // Give a second renderer its own visible window. Hidden tabs can suspend animation frames.
     const win = await chrome.windows.create({
       url: 'about:blank',
@@ -290,29 +366,38 @@ async function add(game, role) {
       height: 640,
       focused: false,
     });
-    const id = win.tabs?.[0]?.id;
+    id = win.tabs?.[0]?.id;
     if (!id || game.isDestroyed() || generation !== token) return;
     pending.set(id, {
       role: role === 'mate' ? 'player' : 'scout',
-      auto: role === 'mate',
+      auto,
+      action: role,
       at: 0,
       spawn: true,
       label: 'Joining P1',
     });
     await chrome.tabs.update(id, { url: 'https://play.gota.io/' });
-    setTimeout(() => pending.delete(id), 120000);
+    setTimeout(() => {
+      if (pending.delete(id) && !game.isDestroyed()) {
+        game.notice = 'Game did not load · check its window';
+        game.noticeAt = Date.now();
+      }
+    }, 45000);
   } catch {
-    game.label = 'Could not open game window';
+    pending.delete(id);
+    game.notice = 'Could not open game window';
+    game.noticeAt = Date.now();
   } finally {
     opening = false;
+    if (!game.isDestroyed()) game.publish();
   }
 }
 
 export async function control(id, action) {
   const game = games.get(id);
   if (action === 'stopAll') return stopAll();
-  if (action === 'link' && !game) return link(id);
-  if (action === 'mounted' && pending.has(id)) {
+  if (action === 'link' && !game && !pending.has(id)) return link(id);
+  if ((action === 'mounted' || action === 'link') && pending.has(id)) {
     const setup = pending.get(id);
     pending.delete(id);
     return link(id, setup);
@@ -325,22 +410,16 @@ export async function control(id, action) {
     game.publish();
   }
   if (action === 'mate' || action === 'scout') {
-    const open = (await chrome.tabs.query({ url: 'https://play.gota.io/*' })).filter(
-      (t) => !t.incognito,
-    );
-    if (open.length >= 4) {
-      game.notice = 'Four games open · close one first';
-      game.noticeAt = Date.now();
-      game.publish();
-      return;
-    }
     await add(game, action);
+  }
+  if (action === 'retry' && primary && game !== primary && game.role === 'player') {
+    if (game.setup) game.setup.cancelled = true;
+    game.setup = { role: 'player', spawn: true, at: 0, label: 'Joining P1' };
+    game.publish();
   }
   if (action === 'manual' && game.setup) {
     game.setup.manualName = true;
-    game.setup.cancelled = true;
-    game.setup.label = 'Manual setup';
-    setAuto(game, false);
+    game.setup.label = 'Editing name';
   }
 }
 

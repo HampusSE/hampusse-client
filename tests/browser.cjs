@@ -71,6 +71,7 @@ async function run() {
         getComputedStyle(document.getElementById('btn-play')).backgroundColor ===
         'rgb(226, 238, 120)',
     );
+    await game.bringToFront();
     for (const width of [1280, 680]) {
       await game.setViewportSize({ width, height: 800 });
       await game.getByText('Options', { exact: true }).click();
