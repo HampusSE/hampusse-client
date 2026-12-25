@@ -11,7 +11,7 @@ I started this because I wanted to move the minimap in Gota.io. Now I can see wh
 3. Click **Load unpacked** and pick the folder with `manifest.json` in it.
 4. Reload [Gota.io](https://play.gota.io/) and click **Layout** to move or resize the HUD.
 
-The Chrome Web Store version isn’t available yet.
+The unlisted Chrome Web Store version is awaiting review. You can install the ZIP now.
 
 ## Play across windows
 
