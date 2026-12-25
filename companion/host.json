@@ -1,0 +1,9 @@
+{
+  "name": "se.hampusse.gota",
+  "description": "HampusSE Client game dashboard",
+  "path": "HampusSE-Companion.exe",
+  "type": "stdio",
+  "allowed_origins": [
+    "chrome-extension://fodpedlmjenmciddkgobadngdigopanl/"
+  ]
+}

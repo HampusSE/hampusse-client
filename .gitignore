@@ -1,0 +1,10 @@
+node_modules/
+dist/
+build/
+test-results/
+*.log
+.env*
+*.pem
+*.pfx
+*.key
+extension/_metadata/

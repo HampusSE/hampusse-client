@@ -1,0 +1,19 @@
+{
+  "name": "hampusse-client",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "icons": "node tools/icon.cjs",
+    "package": "node tools/package.cjs",
+    "companion": "powershell -NoProfile -File tools/build.ps1",
+    "test": "node tests/browser.cjs",
+    "test:companion": "node tests/companion.cjs",
+    "test:linked": "powershell -NoProfile -File tests/linked.ps1",
+    "format": "prettier --write extension tools/*.cjs tests/*.cjs"
+  },
+  "devDependencies": {
+    "playwright": "1.65.2",
+    "prettier": "3.10.2"
+  }
+}

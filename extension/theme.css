@@ -1,0 +1,601 @@
+@scope (html.hse-theme) {
+  /* Keep the game's inputs and handlers. Only the presentation changes. */
+  :scope {
+    --hse-bg: #141713;
+    --hse-panel: #1c201a;
+    --hse-border: #3a4034;
+    --hse-accent: #e2ee78;
+    --hse-fg: #f1f3eb;
+  }
+  #main.main {
+    position: fixed !important;
+    inset: 0 !important;
+    box-sizing: border-box !important;
+    width: 100% !important;
+    height: 100% !important;
+    max-height: 100% !important;
+    overflow-y: auto !important;
+    padding: clamp(16px, calc((100vh - 690px) / 2), 128px) 18px 22px !important;
+    margin: 0 !important;
+    background:
+      radial-gradient(ellipse at 38% 30%, #444b293d, transparent 58%), #0e100ee8 !important;
+    color: var(--hse-fg) !important;
+    font:
+      14px 'Segoe UI',
+      sans-serif !important;
+    scrollbar-width: thin;
+  }
+  #main .main-panel-wrapper {
+    margin: 0 auto !important;
+    display: grid !important;
+    grid-template-columns: minmax(290px, 365px) minmax(330px, 390px) !important;
+    justify-content: center !important;
+    align-items: stretch !important;
+    gap: 14px !important;
+    width: 100% !important;
+    max-width: 770px !important;
+  }
+  #main .main-left {
+    grid-row: 2;
+    grid-column: 1/-1;
+    order: 3;
+    width: 100% !important;
+    height: auto !important;
+    margin: 0 !important;
+  }
+  #main #main-account {
+    width: 100% !important;
+    max-width: 100%;
+    height: auto !important;
+    min-height: 80px;
+    padding: 12px !important;
+    justify-content: center;
+    flex-wrap: wrap;
+  }
+  #main .main-panel,
+  #main-right,
+  #main-account,
+  .popup-panel {
+    background: var(--hse-bg) !important;
+    color: var(--hse-fg) !important;
+    border: 1px solid var(--hse-border) !important;
+    border-radius: 17px !important;
+    box-shadow: 0 12px 40px #0003 !important;
+    box-sizing: border-box !important;
+  }
+  #main .main-content,
+  #main #main-right {
+    width: 100% !important;
+    min-width: 0 !important;
+    margin: 0 !important;
+    grid-row: 1;
+    order: 0;
+  }
+  #main .main-content {
+    grid-column: 1;
+    overflow: visible !important;
+    padding-bottom: 12px;
+    min-height: 0 !important;
+  }
+  #main #main-right {
+    grid-column: 2;
+    height: clamp(470px, 64vh, 560px) !important;
+    padding: 6px;
+    overflow: auto !important;
+  }
+  #main .main-top {
+    position: relative;
+    border-radius: 16px 16px 0 0;
+    display: flex !important;
+    flex-direction: column;
+    justify-content: center;
+    align-items: flex-start;
+    height: 150px !important;
+    overflow: hidden;
+    isolation: isolate;
+    padding: 0 22px;
+    box-sizing: border-box;
+    background:
+      radial-gradient(circle at 85% 22%, #edbb6a 0 10px, transparent 11px),
+      radial-gradient(circle at 76% 74%, #c6da84 0 6px, transparent 7px),
+      radial-gradient(circle at 83% 55%, #464c32 0 34px, transparent 35px),
+      radial-gradient(circle at 83% 55%, transparent 0 55px, #3c422b 56px, transparent 57px),
+      radial-gradient(circle at 83% 55%, transparent 0 80px, #383d2b 81px, transparent 82px),
+      linear-gradient(120deg, #20251b, #181c14) !important;
+  }
+  #main .main-top #logo {
+    display: none !important;
+  }
+  #main .main-top:before {
+    content: 'Gota.io';
+    font:
+      750 48px/1 'Segoe UI',
+      sans-serif;
+    letter-spacing: -3px;
+    color: #f1f3e8;
+  }
+  #main .main-top:after {
+    content: 'H A M P U S S E   C L I E N T';
+    font:
+      650 10px 'Segoe UI',
+      sans-serif;
+    color: var(--hse-accent);
+    margin-top: 11px;
+  }
+  #main .main-version {
+    position: absolute !important;
+    right: 13px !important;
+    bottom: 8px !important;
+    top: auto !important;
+    left: auto !important;
+    color: #a6ae9b !important;
+    font-size: 10px !important;
+  }
+  #main .main-mid,
+  #main .main-bottom,
+  #main .main-bottom-links,
+  #main .policyLinks,
+  #main .main-right-panel,
+  #main .main-mini-container,
+  #main .options-container,
+  #main .server-container {
+    background: transparent !important;
+    box-shadow: none !important;
+    border-color: var(--hse-border) !important;
+  }
+  #main .main-mid {
+    padding: 18px 16px 6px !important;
+  }
+  #main #name-box,
+  #main .main-input-btns,
+  #main .main-bottom {
+    width: 100% !important;
+    margin: 0 !important;
+    box-sizing: border-box !important;
+  }
+  #main #name-box {
+    display: block;
+    height: 45px !important;
+    min-height: 0 !important;
+    padding: 0 14px !important;
+    font: 500 16px 'Segoe UI' !important;
+    text-align: left !important;
+    text-indent: 0 !important;
+    cursor: text !important;
+  }
+  #main #name-box,
+  #main .options-search-input,
+  #main select,
+  .popup-panel input:is([type='text'], [type='search']) {
+    color: var(--hse-fg) !important;
+    background: #10120f !important;
+    border: 1px solid #414837 !important;
+    border-radius: 9px !important;
+  }
+  #main input::placeholder,
+  #chat-input::placeholder {
+    color: #929a88 !important;
+  }
+  #main input:focus-visible,
+  #main select:focus-visible,
+  #main button:focus-visible {
+    outline: 2px solid var(--hse-accent) !important;
+    outline-offset: 2px;
+  }
+  #main input:is([type='checkbox'], [type='range']) {
+    accent-color: var(--hse-accent);
+  }
+  #main .main-input-btns {
+    display: grid !important;
+    grid-template-columns: 1.3fr 1fr !important;
+    gap: 8px !important;
+    padding: 10px 0 14px !important;
+  }
+  #main .main-bottom {
+    display: grid !important;
+    grid-template-columns: 1fr 1fr;
+    gap: 7px;
+    height: auto !important;
+    padding: 0 !important;
+  }
+  #main .main-bottom-left,
+  #main .main-bottom-right {
+    width: auto !important;
+    height: auto !important;
+    float: none !important;
+    display: flex !important;
+    flex-direction: column;
+    gap: 6px;
+  }
+  #main .main-content button.bottom-btn,
+  #main .main-content button.gota-btn,
+  #main .main-content .gota-menu-btn,
+  .popup-panel button.gota-btn,
+  #main .server-tab {
+    background: #242920 !important;
+    border: 1px solid #383f32 !important;
+    border-radius: 8px !important;
+    color: #dce1d4 !important;
+    font: 600 13px 'Segoe UI' !important;
+    box-shadow: none !important;
+    text-shadow: none !important;
+    cursor: pointer;
+  }
+  #main .main-content button.bottom-btn,
+  #main .main-input-btns .gota-menu-btn {
+    width: 100% !important;
+    margin: 0 !important;
+    min-width: 0 !important;
+    min-height: 33px !important;
+    height: auto !important;
+    padding: 6px !important;
+  }
+  #main .main-input-btns button {
+    min-height: 45px !important;
+    font-size: 15px !important;
+    border-radius: 10px !important;
+  }
+  #main #btn-play,
+  #main .server-tab.server-active,
+  #main .server-tab[aria-selected='true'],
+  .popup-panel #btn-accept {
+    background: var(--hse-accent) !important;
+    color: #161a0e !important;
+    border-color: var(--hse-accent) !important;
+  }
+  #main button:hover:not(:disabled),
+  #main .server-tab:hover,
+  .popup-panel button:hover {
+    filter: brightness(1.16);
+  }
+  #main button:active {
+    transform: translateY(1px);
+  }
+  #main .menu-title,
+  .popup-panel .title-text {
+    font:
+      650 20px/1.3 'Segoe UI',
+      sans-serif !important;
+    text-align: left !important;
+    color: var(--hse-fg) !important;
+    letter-spacing: -0.65px !important;
+    background: none !important;
+    border: 0 !important;
+    padding: 12px 15px !important;
+    height: auto !important;
+  }
+  #main .main-bottom-links,
+  #main .policyLinks {
+    font: 12px 'Segoe UI' !important;
+    color: #a1aa94 !important;
+    margin: 6px auto !important;
+  }
+  #main a,
+  .popup-panel a {
+    color: #bdcb9a !important;
+  }
+  #main #server-tab-container {
+    display: flex !important;
+    gap: 6px;
+    padding: 6px 10px !important;
+    height: auto !important;
+  }
+  #main .server-tab {
+    padding: 6px 10px !important;
+    flex: 1;
+    text-align: center;
+  }
+  #main .server-table,
+  #main .options-table,
+  #main .server-table thead,
+  #main .options-table tbody {
+    background: transparent !important;
+    color: #dfe3d8 !important;
+    font:
+      13px 'Segoe UI',
+      sans-serif !important;
+  }
+  #main .server-table th,
+  #main .options-table th {
+    color: #acb59e !important;
+    text-transform: uppercase;
+    letter-spacing: 0.9px;
+    font-size: 10px !important;
+    background: #20251d !important;
+    padding: 8px 4px !important;
+  }
+  #main .server-row,
+  #main .options-table tr {
+    background: transparent !important;
+    border-bottom: 1px solid #282e23 !important;
+    color: #dfe3d8 !important;
+    border-radius: 7px;
+  }
+  #main .server-row {
+    height: 32px !important;
+  }
+  #main .server-row:hover,
+  #main .options-table tr:hover {
+    background: #242b1e !important;
+  }
+  #main .server-selected,
+  #main .server-selected:hover {
+    box-shadow: inset 3px 0 var(--hse-accent) !important;
+    background: #323b23 !important;
+    color: #ebf69a !important;
+  }
+  #main .server-table td {
+    padding: 5px 7px !important;
+    font-variant-numeric: tabular-nums;
+  }
+  #main *:not(input) {
+    scrollbar-color: #434d37 transparent;
+    scrollbar-width: thin;
+  }
+  #chat-panel {
+    background: #121510ed !important;
+    border: 1px solid #393f32 !important;
+    border-radius: 14px !important;
+    box-shadow: 0 6px 24px #0003 !important;
+    overflow: hidden !important;
+    font:
+      13px/1.4 'Segoe UI',
+      sans-serif !important;
+    max-width: min(800px, 55vw) !important;
+    backdrop-filter: blur(8px) !important;
+  }
+  #chat-tab-container,
+  #chat-components {
+    background: #1b2019 !important;
+    border-color: #393f32 !important;
+    box-sizing: border-box;
+  }
+  #chat-tab-container {
+    padding: 0 6px !important;
+    align-items: center;
+    gap: 4px;
+  }
+  #chat-panel .chat-tab {
+    color: #bac2b1 !important;
+    opacity: 1 !important;
+    box-shadow: none !important;
+    border: 0 !important;
+    background: none !important;
+    font: 600 12px 'Segoe UI' !important;
+    line-height: 24px !important;
+    border-radius: 6px !important;
+  }
+  #chat-panel .chat-active-tab {
+    color: var(--hse-accent) !important;
+    background: #343d24 !important;
+  }
+  #chat-container,
+  #chat-container .chat-inner-container {
+    background: transparent !important;
+    scrollbar-color: #46523b transparent;
+    scrollbar-width: thin;
+  }
+  #chat-container .chat-table {
+    font: 13px/1.45 'Segoe UI' !important;
+    color: #e3e7df !important;
+  }
+  #chat-container .chat-name {
+    font-weight: 650;
+  }
+  #chat-panel #chat-input {
+    background: #1b2019 !important;
+    color: #ebefe4 !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    outline: none !important;
+    caret-color: var(--hse-accent) !important;
+    padding-left: 9px !important;
+  }
+  #chat-panel:focus-within {
+    border-color: var(--hse-accent) !important;
+  }
+  #chat-emote-btn {
+    background-color: #242a1e !important;
+    border: 0 !important;
+  }
+  @media (max-width: 770px) {
+    #main.main {
+      padding: 10px !important;
+      min-width: 0 !important;
+    }
+    #main .main-panel-wrapper {
+      display: flex !important;
+      flex-direction: column;
+      max-width: 465px !important;
+      gap: 10px !important;
+    }
+    #main .main-top {
+      height: 96px !important;
+    }
+    #main .main-top:before {
+      font-size: 38px;
+    }
+    #main .main-content,
+    #main #main-right,
+    #main .main-left {
+      flex-shrink: 0;
+    }
+    #main #main-right {
+      order: 1;
+    }
+    #chat-panel {
+      max-height: 165px !important;
+      min-width: 140px !important;
+      max-width: 48vw !important;
+    }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    #main .main-panel-wrapper {
+      animation: hse-in 0.2s ease-out;
+    }
+    #main button,
+    #main .server-row,
+    #chat-panel {
+      transition:
+        filter 0.14s,
+        transform 0.12s,
+        border-color 0.17s,
+        background-color 0.17s;
+    }
+    @keyframes hse-in {
+      from {
+        opacity: 0;
+        transform: translateY(5px);
+      }
+      to {
+        opacity: 1;
+        transform: none;
+      }
+    }
+  }
+
+  #main .server-table tbody {
+    background: #181b16 !important;
+  }
+  #main .server-row:nth-child(even):not(.server-selected):not(:hover) {
+    background: #1b1f18 !important;
+  }
+  #main #server-tab-container,
+  #main .server-container,
+  #main .server-tab,
+  #main #server-content,
+  #main .main-right-panel {
+    box-sizing: border-box !important;
+    max-width: 100% !important;
+  }
+  #main .server-tab {
+    min-width: 0 !important;
+    width: auto !important;
+  }
+  #main #main-servers {
+    padding: 0 6px;
+  }
+  #main .main-top {
+    flex-shrink: 0;
+  }
+  #main #main-account {
+    align-items: center;
+  }
+  #main .main-content .main-mid {
+    flex: 1;
+  }
+  #main .main-content .main-bottom {
+    padding: 0 0 8px !important;
+  }
+  #main .main-bottom-left button,
+  #main .main-bottom-right button {
+    flex: none !important;
+  }
+  #chat-emote-btn {
+    color: #dce7bf !important;
+  }
+  @media (max-width: 770px) {
+    #main.main {
+      padding-top: 10px !important;
+    }
+  }
+
+  /* The settings panel uses desktop columns even when a game view is narrow. */
+  #main .main-panel-wrapper:has(.options-container--enhanced) {
+    grid-template-columns: minmax(290px, 365px) minmax(0, 720px) !important;
+    max-width: 1100px !important;
+  }
+  #main .main-right-panel,
+  #main .options-container {
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+    overflow: auto;
+  }
+  #main .options-container--enhanced {
+    container: settings / inline-size;
+    height: clamp(340px, calc(64vh - 84px), 470px);
+    padding: 10px;
+    scrollbar-width: thin;
+  }
+  #main .options-quick-links {
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+  #main .options-panel-body,
+  #main .options-panel-shell,
+  #main .options-section-table .settings-row__control {
+    min-width: 0;
+    max-width: 100%;
+  }
+  #main .options-panel-shell :is(input, select, button) {
+    box-sizing: border-box;
+    max-width: 100%;
+  }
+  #main .options-panel-shell input[type='checkbox']:checked {
+    background-color: #708035;
+    border-color: var(--hse-accent);
+  }
+  #main .options-panel-shell .options-quick-link[aria-current='true'] {
+    color: var(--hse-accent);
+    background: #303820;
+  }
+  @container settings (max-width: 610px) {
+    #main .options-panel-shell {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-areas: 'search' 'navigation' 'content';
+      grid-template-rows: auto auto minmax(0, 1fr);
+      height: 100%;
+      gap: 8px;
+    }
+    #main .options-panel-shell:has(.settings-category-picker) .options-quick-links {
+      display: none;
+    }
+    #main
+      .options-panel-shell:not([data-options-search-active='true']):not(
+        [data-options-group-count='1']
+      )
+      .settings-category-picker:not([hidden]) {
+      display: block;
+      width: 100%;
+      min-height: 34px;
+    }
+    #main .options-quick-links {
+      flex-direction: row;
+      overflow: auto;
+      padding: 0;
+    }
+    #main .options-panel-body {
+      overflow-y: auto;
+    }
+    #main .options-section-table .settings-row:not(.settings-row--toggle) {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 2px;
+      margin: 0;
+      padding: 4px 0;
+    }
+    #main .options-section-table .settings-row--toggle {
+      grid-template-columns: minmax(0, 1fr) auto;
+      margin: 0;
+      padding: 4px 0;
+    }
+    #main .options-section-table .settings-row td {
+      padding: 3px 0;
+    }
+    #main .options-section-table .settings-row__control {
+      text-align: left;
+    }
+  }
+}
+html.hse-ads :is(#main-rb, #ad-wrapper, [id^='GOT_gota-io_']) {
+  display: none !important;
+}
+
+html.hse-hud
+  :is(
+    #score-panel:has(#pMass),
+    #leaderboard-panel:has(#leaderboard-canvas),
+    #minimap-panel:has(#minimap-canvas)
+  ) {
+  visibility: hidden !important;
+}

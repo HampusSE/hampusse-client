@@ -1,0 +1,30 @@
+[
+  {
+    "id": 1,
+    "priority": 1,
+    "action": {
+      "type": "block"
+    },
+    "condition": {
+      "initiatorDomains": ["play.gota.io"],
+      "requestDomains": [
+        "adinplay.com",
+        "doubleclick.net",
+        "googlesyndication.com",
+        "googletagservices.com",
+        "imasdk.googleapis.com",
+        "vntsm.com",
+        "atmtd.com",
+        "liadm.com",
+        "id5-sync.com",
+        "creativecdn.com",
+        "adnxs.com",
+        "criteo.com",
+        "criteo.net",
+        "pubmatic.com",
+        "rubiconproject.com"
+      ],
+      "resourceTypes": ["sub_frame", "script", "image", "xmlhttprequest", "media", "ping", "other"]
+    }
+  }
+]

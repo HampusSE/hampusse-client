@@ -1,0 +1,28 @@
+# Build and test
+
+Use Node.js 24 and run these from the project root.
+
+```sh
+npm ci
+npx playwright install chromium
+npm test
+npm run package
+```
+
+The browser tests load a local simulation of the game in a disposable profile. Set `CHROMIUM` to an existing Chrome for Testing executable to use that instead.
+
+The two ZIPs in `dist` have different purposes. `HampusSE-Chrome.zip` keeps the public key for a stable unpacked ID. The versioned ZIP is for the Chrome Web Store. The store supplies its own key.
+
+## Windows
+
+Use 64-bit Windows with .NET Framework 4.8 and NSIS 3. Add the directory containing `makensis.exe` to PATH or pass its full path with `-MakeNSIS` to `tools/build.ps1`.
+
+```powershell
+npm run companion
+npm run test:companion
+npm run test:linked
+```
+
+The linked test temporarily registers a uniquely named native host for the current user. It pre-grants native messaging to a test copy of the extension, checks switching between two simulated tabs, then removes the registration.
+
+The installer registers the host for the current Windows user. It only accepts the extension ID in `companion/host.json`. If you fork this under a different store ID, update that file, the origin check in `companion/Host.cs` and the public key in `extension/manifest.json`.

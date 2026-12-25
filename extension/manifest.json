@@ -1,0 +1,42 @@
+{
+  "manifest_version": 3,
+  "name": "HampusSE Client for Gota.io",
+  "version": "0.1.0",
+  "minimum_chrome_version": "120",
+  "description": "Rearrange your Gota.io HUD, switch layouts and follow your game stats in an optional Windows dashboard.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAwYjhIlRajQgkHHmI6Djn3jWH/AQXGRbr9UtsyxsQkDsgzUi+7oX2NuC0Z1V1yPWfKIZRDFcHP0xy9GgBGOQglRWrv1TwzY5+e18AZSolor63v0NQ7ETzelrisT7gF0taGWzTqdjA1/8SzvRzkmjyIRynXOd4szqDkW2hl7DuJpG+VDknWmLrEgByTBEdRLdwEGHaE468K0X+YPod1A/Zg7eg4033pglxFBKbO+R9OLhTlD9s4JWBYxb5MWM5NcE2uDGCOsU/CyRCgWgJIkqYfSU4mE3CrWSZ6z4oUHBC+qmTObUsqKIT9Eny6x+4YuH2yfPgEH/i+442Af3v+nZh8QIDAQAB",
+  "permissions": ["storage", "declarativeNetRequest"],
+  "optional_permissions": ["nativeMessaging"],
+  "icons": {
+    "16": "icon16.png",
+    "32": "icon32.png",
+    "48": "icon48.png",
+    "128": "icon128.png"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "HampusSE Client"
+  },
+  "background": {
+    "service_worker": "worker.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://play.gota.io/*"],
+      "js": ["presets.js", "runtime.js", "game.js"],
+      "css": ["theme.css"],
+      "run_at": "document_idle"
+    }
+  ],
+  "declarative_net_request": {
+    "rule_resources": [
+      {
+        "id": "game_ads",
+        "enabled": false,
+        "path": "game-ads.json"
+      }
+    ]
+  },
+  "host_permissions": ["https://play.gota.io/*"],
+  "incognito": "not_allowed"
+}
