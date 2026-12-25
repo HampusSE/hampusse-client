@@ -172,15 +172,15 @@ function createDock(onAction, focus) {
       text(btn.firstChild, 'P' + (i + 1));
       text(
         btn.lastChild,
-        v.opening ? '…' : v.scout ? 'Scout' : v.mass == null ? '—' : compact.format(v.mass),
+        v.opening ? '…' : v.scout ? 'Scout' : v.mass == null ? '-' : compact.format(v.mass),
       );
       btn.title = v.opening
         ? 'Opening game…'
         : (v.scout ? 'Scout' : v.auto ? 'Auto' : 'Manual') +
           ' · Peak ' +
-          (v.peak ?? '—') +
+          (v.peak ?? '-') +
           ' · ' +
-          (v.ping ?? '—') +
+          (v.ping ?? '-') +
           ' ms';
     }
   }

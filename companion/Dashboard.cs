@@ -100,7 +100,7 @@ internal sealed class Dashboard : Form
 
     static string Value(long? number)
     {
-        if (!number.HasValue) return "—";
+        if (!number.HasValue) return "-";
         if (number >= 1000000000) return (number.Value / 1000000000d).ToString("0.#") + "B";
         if (number >= 1000000) return (number.Value / 1000000d).ToString("0.##") + "M";
         return number.Value.ToString("N0", CultureInfo.InvariantCulture);
@@ -124,7 +124,7 @@ internal sealed class Dashboard : Form
             toggle.ForeColor = view.auto ? Color.FromArgb(17, 19, 16) : muted;
             toggle.BackColor = view.auto ? lime : Color.FromArgb(33, 38, 29);
             toggle.FlatAppearance.MouseOverBackColor = view.auto ? Color.FromArgb(243, 250, 168) : Color.FromArgb(54, 64, 43);
-            counts[i].Text = view.linked ? view.tracked.ToString() : "—";
+            counts[i].Text = view.linked ? view.tracked.ToString() : "-";
             row.Text = string.Format("P{0,-6}{1,-12}{2,-12}{3,-9}{4,-8}{5}", i+1, Value(view.mass),
                 Value(view.peak), Value(view.pieces), Value(view.fps), Value(view.ping));
         }

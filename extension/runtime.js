@@ -275,12 +275,12 @@ function installHud(bridge) {
     [
       'mass',
       'YOUR CELLS',
-      '<div class="numbers"><div><strong id="mass-value">—</strong><small>Mass</small></div><div><strong id="pieces-value">—</strong><small>Pieces</small></div></div>',
+      '<div class="numbers"><div><strong id="mass-value">-</strong><small>Mass</small></div><div><strong id="pieces-value">-</strong><small>Pieces</small></div></div>',
     ],
     [
       'telemetry',
       'PERFORMANCE',
-      '<div class="numbers"><div><strong id="fps-value">—</strong><small>FPS</small></div><div><strong id="ping-value">—</strong><small>Ping</small></div></div>',
+      '<div class="numbers"><div><strong id="fps-value">-</strong><small>FPS</small></div><div><strong id="ping-value">-</strong><small>Ping</small></div></div>',
     ],
   ]) {
     const el = document.createElement('section');
@@ -677,7 +677,7 @@ function installHud(bridge) {
         ['ping-value', 'pPing'],
       ])
         root.getElementById(target).textContent =
-          document.querySelector('#' + source + ' span')?.textContent?.trim() || '—';
+          document.querySelector('#' + source + ' span')?.textContent?.trim() || '-';
       const original = document.querySelector('#leaderboard-canvas'),
         out = canvasContext(widgets.leaderboard.querySelector('canvas'));
       if (original?.width && original.height && out) {
