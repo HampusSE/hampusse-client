@@ -141,6 +141,18 @@ async function run() {
     const map = p.locator('[data-widget=radar] header');
     await map.filter({ hasText: '2 views' }).waitFor();
     await p.screenshot({ path: 'test-results/shared.png' });
+    await button(mate, 'style').filter({ hasText: 'Teammate' }).waitFor();
+    assert.equal(await button(p, 'style').isVisible(), false);
+    await button(mate, 'style').click();
+    await button(mate, 'style').filter({ hasText: 'Regular' }).waitFor();
+    await button(mate, 'style').click();
+    await button(mate, 'style').filter({ hasText: 'Teammate' }).waitFor();
+    await mate
+      .locator('#hse-dock nav button[aria-current="true"]')
+      .filter({ hasText: 'P2' })
+      .waitFor({ timeout: 5000 });
+    await mate.screenshot({ path: 'test-results/teammate-mode.png' });
+    console.log('P2 switched between Teammate and Regular without changing Auto.');
     await auto(mate, false);
     await button(p, 'toggle').click();
     await auto(p, true);
@@ -225,6 +237,23 @@ async function run() {
     await p.keyboard.press('F8');
     await auto(mate, false);
     await auto(p, false);
+    await Promise.all([p, mate].map((page) => page.evaluate(() => window.prepareBurst())));
+    await delay(350);
+    await button(mate, 'toggle').click();
+    await auto(mate, true);
+    await mate.waitForFunction(() => presses.length >= 2, null, { timeout: 5500, polling: 50 });
+    await delay(950);
+    assert.deepEqual(await mate.evaluate(() => presses), [
+      [510, 263],
+      [510, 263],
+    ]);
+    assert.deepEqual(await p.evaluate(() => presses), []);
+    assert.equal(await p.locator('#pCells span').textContent(), '2/384');
+    console.log(
+      'Rapid feed: P2 split twice without waiting for a gain and stopped when manual P1 split.',
+    );
+    await p.keyboard.press('F8');
+    await auto(mate, false);
     await mate.evaluate(() => (document.querySelector('#pServer span').textContent = 'Another'));
     await map.filter({ hasText: '2 views' }).waitFor({ state: 'hidden' });
     console.log(

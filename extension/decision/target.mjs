@@ -209,9 +209,9 @@ class SplitGate {
     this.at = at;
     return this.count >= Math.max(2, required);
   }
-  fired(ms, now = Date.now()) {
+  fired(ms, now = Date.now(), rapid = false) {
     this.reset();
-    this.until = now + Math.max(300, ms);
+    this.until = now + Math.max(rapid ? 70 : 300, ms);
   }
 }
 export { assess, SplitGate };

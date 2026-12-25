@@ -75,6 +75,13 @@ mF.setupGame=function(){
   addEventListener("keydown",e=>{
     if(e.code!=="Space")return;
     presses.push(aim);
+    if(window.rapid){
+      if(player===501){
+        burstStep(presses.length);
+        channel.postMessage({wave:presses.length});
+      }
+      return;
+    }
     if(window.opening){
       if(player===501){
         catchOpening();
@@ -118,6 +125,27 @@ mF.setupGame=function(){
     players[1].r=105;
     ui('pMass').querySelector('span').textContent=player===500?'4 000':'4 410';
   };
+  window.prepareBurst=()=>{
+    window.opening=false;
+    window.rapid=true;
+    window.preparePass();
+    players[0].r=100;
+    players[1].r=200;
+    players[1].x=320;
+  };
+  function burstStep(n){
+    if(n===1){
+      players[1].r=141;
+      players.push({id:32,owner:501,x:235,y:63,r:141});
+    }else if(n===2){
+      players[1].r=players[2].r=100;
+      players.push({id:33,owner:501,x:187,y:73,r:100},{id:34,owner:501,x:190,y:105,r:100});
+      players[0].r=71;
+      players.push({id:4,owner:500,x:18,y:106,r:71});
+    }
+    ui('pCells').querySelector('span').textContent=players.filter(p=>p.owner===player).length+'/384';
+  }
+  channel.addEventListener('message',e=>{if(window.rapid && e.data?.wave)burstStep(e.data.wave)});
   function catchOpening(){
     const first=players[0].r===100;
     players[0].r=first?126:137;

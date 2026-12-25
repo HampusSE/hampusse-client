@@ -64,11 +64,13 @@ chrome.tabs.onUpdated.addListener((id, change, tab) => {
 async function sample(active) {
   if (active !== port || !connected) return;
   const games = await chrome.tabs.query({ url: gameURL });
+  const rank = (id) => {
+    const view = matchStatus(id);
+    return view.leader ? 0 : view.scout ? 2 : view.linked ? 1 : 3;
+  };
   const current = games
     .filter((t) => !t.incognito)
-    .sort(
-      (a, b) => Number(matchStatus(b.id).leader) - Number(matchStatus(a.id).leader) || a.id - b.id,
-    )
+    .sort((a, b) => rank(a.id) - rank(b.id) || a.id - b.id)
     .slice(0, 4);
   if (active !== port) return;
   if (!current.length && views.length) {

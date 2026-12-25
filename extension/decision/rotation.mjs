@@ -154,7 +154,7 @@ function incoming(first, second) {
 export function rotation(a, b, local, peer, now) {
   const [first, second] = a.index === 0 ? [local, peer] : [peer, local];
   const [p1, p2] = a.index === 0 ? [a, b] : [b, a];
-  if (p1.index !== 0 || p2.index !== 1 || !p2.auto) return null;
+  if (p1.index !== 0 || (p2.index !== 1 && !p2.teammate) || !p2.auto) return null;
   const key = JSON.stringify([
     first.f.lobby,
     first.f.partyHash || '',
@@ -168,6 +168,7 @@ export function rotation(a, b, local, peer, now) {
     phase,
     donor: donor.state.selfOwnerId,
     feedingHost: donor === second,
+    rapid: !!p2.teammate && donor === second,
     sequence,
   });
   const pilots = [p1.driver?.pilot, p2.driver?.pilot];
@@ -175,10 +176,33 @@ export function rotation(a, b, local, peer, now) {
   // has just crossed the opening mass threshold.
   for (const pilot of pilots) {
     const pending = pilot?.pending?.turn;
+    // P2's role already fixes the direction. Its local gate still waits
+    // for a real split or a catch before allowing another tap.
+    if (pending?.rapid) continue;
     if (pending?.key === key) return { ...pending, phase: 'waiting' };
   }
   const splitHost = first.own.length > 1;
   const feedHost = canReceive(second, first, 6);
+  if (p2.teammate && !splitHost) {
+    // A single P1 is always the receiver, even after P2 made the last play.
+    const last = pilots[1]?.lastTransfer;
+    const chain = last?.key === key && now - last.at < 1200;
+    const boost = p1.auto && boostTarget(second, first);
+    if (boost)
+      return { ...plan('boost', second), target: boost.serverId, targetOwner: boost.ownerId };
+    return plan(
+      chain ? 'follow' : second.own.length > 1 ? 'return' : 'supply',
+      second,
+      chain ? last.sequence : 0,
+    );
+  }
+  if (p2.teammate && p1.auto && splitHost) {
+    const sent = pilots[0]?.lastTransfer;
+    if (sent?.key === key && now - sent.at < 1400 && hasOpening(second, first.state.selfOwnerId))
+      return plan('play', first);
+    if (canReceive(first, second)) return plan('combine', first);
+    return plan('anchor', first);
+  }
   if (!p1.auto && splitHost) {
     if (incoming(first, second)) return plan('catch', first);
     const catchInfo = pilots[1]?.manualFeed;

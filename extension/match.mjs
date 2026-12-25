@@ -1,3 +1,4 @@
+import { SpawnTracker, distantSpawn } from './decision/spawn.mjs';
 import { handoff } from './decision/handoff.mjs';
 import { Session, playable } from './tracking/session.mjs';
 import { CellStore } from './tracking/cell-store.mjs';
@@ -97,6 +98,8 @@ function create(id, setup) {
     setup,
     tracker,
     role: setup?.role || 'player',
+    teammate: setup?.role === 'player',
+    spawns: setup?.role === 'player' ? new SpawnTracker() : null,
     ready: false,
     index: [0, 1, 2, 3].find((i) => !players().some((g) => g.index === i)),
     auto: false,
@@ -140,10 +143,21 @@ function create(id, setup) {
     session,
     tracker,
     allowed,
-    () => {},
+    (decision) => game.spawns?.sent(decision),
     (owner, f, result) => {
       const group = squad(game, players());
       if (group.team?.movementOnly) return false;
+      if (result.retrySpawn) {
+        if (
+          group.uncertain ||
+          group.allies.length !== 1 ||
+          group.allies.includes(owner) ||
+          !game.teammate
+        )
+          return false;
+        const retry = distantSpawn(group.team, tracker.store.read(), f);
+        return retry?.action === 'candidate' && retry.key === result.key;
+      }
       if (result.pass) {
         if (
           group.uncertain ||
@@ -210,6 +224,7 @@ function create(id, setup) {
       rings: game.rings,
       role: game.role,
       leader: primary === game,
+      teammate: game.teammate,
       label,
       team: joining
         ? joining === 'mate'
@@ -347,6 +362,16 @@ async function observe(game) {
   if (f.hidden && (!f.networkAt || Date.now() - f.networkAt > 300)) radar.remove(id);
   else radar.update(id, f);
   const group = squad(game, players());
+  game.spawns?.observe(f, Date.now(), group.team);
+  const host = primary?.tracker.radarSnapshot;
+  f.waitForHost = !!(
+    game.teammate &&
+    !group.team &&
+    host?.lobby === f.lobby &&
+    host?.count === 0 &&
+    !host.alive &&
+    readMode(f).name === 'Beta2'
+  );
   tracker.team = group.team;
   tracker.allies = group.allies;
   tracker.allyUncertain = group.uncertain;
@@ -554,6 +579,11 @@ export async function control(id, action) {
     }
   }
   if (action === 'unlink') unlink(id);
+  if (action === 'style' && game !== primary && game.role === 'player') {
+    game.teammate = !game.teammate;
+    game.driver.pause(true);
+    game.publish();
+  }
   if (action === 'toggle') setAuto(game, !game.auto);
   if (action === 'rings') {
     game.rings = !game.rings;

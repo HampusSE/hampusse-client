@@ -1,3 +1,4 @@
+import { distantSpawn } from './spawn.mjs';
 import { handoff } from './handoff.mjs';
 import { SplitReads, intercept } from './bursts.mjs';
 import { formation, holdingForPartner } from './team.mjs';
@@ -284,8 +285,9 @@ class Pilot {
     this.lastPeerPacket = 0;
   }
   sent(decision, now) {
-    this.gate.fired(decision.cooldown, now);
+    this.gate.fired(decision.cooldown, now, decision.outcome.turn?.rapid);
     this.returnReady = null;
+    if (decision.retrySpawn) return;
     this.pending = { ...decision.outcome, at: now };
     if (decision.pass) this.passCount++;
     else this.lastAttackAt = now;
@@ -295,7 +297,13 @@ class Pilot {
     const p = this.pending,
       age = now - p.at;
     const quick = !!p.turn;
-    if (age < (quick ? 100 : 750)) return;
+    if (p.turn?.rapid && team?.partyConfirmed && team.ally === p.owner && team.partner?.count > 1) {
+      this.pending = null;
+      this.passCount = 0;
+      this.gate.reset();
+      return;
+    }
+    if (age < (p.turn?.rapid ? 45 : quick ? 100 : 750)) return;
     const sameReceiver =
       team?.partyConfirmed &&
       team.ally === p.owner &&
@@ -306,6 +314,27 @@ class Pilot {
       (team?.turn?.key === p.turn.key &&
         f.networkAt > p.packet &&
         team.partner?.networkAt > p.peerPacket);
+    // A verified increase in our pieces is progress, not a confirmed catch.
+    // Re-evaluate the whole lane before sending another Space.
+    if (
+      p.turn?.rapid &&
+      sameReceiver &&
+      fresh &&
+      age < 600 &&
+      state.ownershipVerified &&
+      !team.movementOnly &&
+      !f.allyUncertain &&
+      own.length > p.count &&
+      own.length <= 2 * p.count &&
+      Math.max(...own.map((c) => c.radius)) < p.largest * 0.83 &&
+      mass(own) >= p.mass * 0.85 &&
+      mass(own) <= p.mass * 1.12
+    ) {
+      this.pending = null;
+      this.recoverUntil = now;
+      this.gate.reset();
+      return;
+    }
     // The donor shrinking alone could mean an enemy caught the split.
     const landed =
       sameReceiver &&
@@ -424,6 +453,21 @@ class Pilot {
         aim: projectedAim(path.direction, f),
       };
     }
+    const retry = !this.pending && distantSpawn(team, state, f, now);
+    if (retry) {
+      const move = { ...retry, action: 'move' };
+      if (
+        retry.action === 'move' ||
+        now < this.gate.until ||
+        f.networkAt <= this.lastNetwork ||
+        team.partner.networkAt <= this.lastPeerPacket
+      )
+        return move;
+      this.lastNetwork = f.networkAt;
+      this.lastPeerPacket = team.partner.networkAt;
+      if (!this.gate.observe(retry, state.observedAt, 2, now)) return move;
+      return { ...retry, action: 'split' };
+    }
     const bursts = this.reads.update(other, f.networkAt);
     const nearby = hazards(own, other, f.obstacles, r.caution);
     if (
@@ -478,6 +522,11 @@ class Pilot {
       goal.reason !== 'Regrouping'
     )
       goal = openings;
+    if (f.waitForHost) {
+      // Stay available for the next spawn. A nearby shot still goes through
+      // the normal path checks, but don't chase someone across the map.
+      goal = { reason: 'Waiting for P1', direction: { x: 0, y: 0 } };
+    }
     const earlyReturn =
       team?.turn?.phase === 'return' &&
       this.returnReady === team.turn.key &&

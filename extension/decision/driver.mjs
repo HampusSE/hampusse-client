@@ -117,10 +117,12 @@ class Driver {
         !snapshot ||
         snapshot.editing ||
         snapshot.menu ||
-        (result.pass &&
+        ((result.pass || result.retrySpawn) &&
           (result.privateParty
             ? !snapshot.inParty
             : !snapshot.party || snapshot.party !== f.partyHash)) ||
+        (result.retrySpawn &&
+          !(snapshot.mass > 0 && snapshot.mass <= 6500 && snapshot.count === 1)) ||
         !snapshot.alive ||
         !snapshot.ownershipVerified ||
         snapshot.error ||
@@ -138,7 +140,7 @@ class Driver {
         Date.now() - snapshot.observedAt > 160 ||
         Date.now() - snapshot.networkAt > 215 ||
         snapshot.disrupted ||
-        (result.pass && snapshot.ping > 160) ||
+        ((result.pass || result.retrySpawn) && snapshot.ping > 160) ||
         (snapshot.uncertain && !t.team?.partyConfirmed) ||
         !t.sameLobby(snapshot) ||
         !Array.isArray(snapshot.cells) ||
@@ -201,7 +203,7 @@ class Driver {
       this.down = true;
       await this.input.space(true);
       this.releaseTimer = setTimeout(() => this.release(), 22);
-      this.notify();
+      this.notify(result);
     } finally {
       this.checking = false;
     }

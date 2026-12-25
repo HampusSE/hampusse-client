@@ -63,8 +63,15 @@ function pairing(a, b, now = Date.now()) {
     receiver.lead.radius >= donor.lead.radius * 1.03;
   const partyConfirmed =
     privateParty || (!!local.f.partyHash && local.f.partyHash === peer.f.partyHash);
+  const mode = readMode(local.f).name;
+  const mate = a.index === 0 ? b : a;
+  const dedicated =
+    mate.teammate &&
+    mate.auto &&
+    (a.index === 0 || b.index === 0) &&
+    ['Beta2', 'High cap', 'FFA'].includes(mode);
   const turn =
-    partyConfirmed && readMode(local.f).name === 'Beta2' ? rotation(a, b, local, peer, now) : null;
+    partyConfirmed && (mode === 'Beta2' || dedicated) ? rotation(a, b, local, peer, now) : null;
   const consolidate = turn
     ? !['play', 'waiting', 'catch', 'anchor'].includes(turn.phase)
     : (a.auto && canFeed(local, peer)) || (b.auto && canFeed(peer, local));
@@ -78,6 +85,7 @@ function pairing(a, b, now = Date.now()) {
       : !b.auto || (a.auto && (strongerPeer || (!strongerLocal && a.index > b.index)));
   return {
     ally,
+    teammate: !!(dedicated && mate === a),
     turn,
     consolidate,
     movementOnly: !local.state.ownershipVerified || !peer.state.ownershipVerified,
@@ -128,6 +136,7 @@ function pairing(a, b, now = Date.now()) {
 // Recheck after aiming in case a teammate has just started a pass.
 export function holdingForPartner(team) {
   const turn = team?.turn;
+  if (team?.teammate && turn?.phase !== 'play') return true;
   if (!turn) return false;
   return (
     turn.phase === 'waiting' ||
@@ -137,7 +146,7 @@ export function holdingForPartner(team) {
 }
 
 function formation(team, goal, others) {
-  if (!team || goal.reason === 'Regrouping') return goal;
+  if (!team || (goal.reason === 'Regrouping' && !team.teammate)) return goal;
   const { local: p, lead: q } = team;
   const x = q.x - p.x,
     y = q.y - p.y,
@@ -147,6 +156,21 @@ function formation(team, goal, others) {
     const len = Math.hypot(x, y) || 1;
     return { x: x / len, y: y / len };
   };
+  if (team.turn?.rapid && !team.support) return goal;
+  if (team.teammate && team.turn?.phase !== 'play') {
+    const receiving = team.pieces.length > 1;
+    const spacing = gap * (receiving ? 1.12 : 1.04);
+    // Brake at split range. A blocked feed should never become a body collision.
+    const delta = Math.min(1, Math.max(-1, (d - spacing) / (gap * 0.42)));
+    const lead = Math.min(
+      0.18,
+      Math.max(0, d - spacing) / Math.max(1, Math.hypot(q.vx || 0, q.vy || 0)),
+    );
+    const dir = toward(x + (q.vx || 0) * lead, y + (q.vy || 0) * lead);
+    const reason =
+      d > gap * 1.65 ? 'Returning to P1' : receiving ? 'Ready to catch' : 'Holding for pass';
+    return { reason, direction: { x: dir.x * delta, y: dir.y * delta } };
+  }
   if (team.turn?.phase === 'anchor' && !team.support) {
     // Stay one short split away, out of the way of the lead cell.
     const delta = Math.min(1, Math.max(-1, (d / gap - 1.1) * 5));
@@ -255,6 +279,7 @@ function squad(client, clients, now = Date.now()) {
   if (team) {
     for (const m of mates.slice(1)) {
       team.partner = null;
+      team.teammate = false;
       team.turn = null;
       team.consolidate = false;
       team.movementOnly ||= m.movementOnly;

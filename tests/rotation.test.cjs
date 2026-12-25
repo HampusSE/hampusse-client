@@ -48,7 +48,9 @@ function match() {
   function step(ms = 50, frozen = -1) {
     now += ms;
     for (const p of players) {
-      p.state.cells = scene.map((c) => ({ ...c, isSelf: c.ownerId === p.index + 1 }));
+      p.state.cells = scene
+        .filter((c) => !p.hiddenOwners?.includes(c.ownerId))
+        .map((c) => ({ ...c, isSelf: c.ownerId === p.index + 1 }));
       p.f.count = p.state.cells.filter((c) => c.isSelf).length;
       p.f.observedAt = p.state.observedAt = now;
       if (p.index !== frozen) p.f.networkAt = now;
@@ -385,4 +387,222 @@ test('a sustained opening chains five measured catches and stops with a reserve'
   }
   assert(Math.abs(two.radius ** 2 / 400 ** 2 - 1 / 32) < 0.0001);
   for (let n = 0; n < 15; n++) assert.equal(step(100)[1].action, 'move');
+});
+
+function supportGame() {
+  const g = match();
+  g.players[0].auto = false;
+  g.players[1].teammate = true;
+  return g;
+}
+test('Teammate splits down for a smaller P1, waiting for actual piece growth between taps', () => {
+  const { scene, step, piece, two } = supportGame();
+  two.radius = 200;
+  two.x = 310;
+  step();
+  assert.equal(step()[1].reason, 'Lining up pass');
+  const first = step()[1];
+  assert.equal(first.action, 'split');
+  assert(first.outcome.turn.rapid);
+  first.commit();
+  assert.equal(step(55)[1].action, 'move');
+  two.radius = 141;
+  scene.push(piece(21, 2, 225, 141, 50));
+  assert.equal(step(30)[1].action, 'move');
+  const second = step(35)[1];
+  assert.equal(second.action, 'split');
+  assert.equal(second.outcome.owner, 1);
+  second.commit();
+  two.radius = scene[2].radius = 100;
+  scene.push(piece(22, 2, 177, 100, 60), piece(23, 2, 180, 100, -60));
+  assert.equal(step(90)[1].action, 'move');
+  const third = step(35)[1];
+  assert.equal(third.action, 'split');
+  assert.equal(third.outcome.count, 4);
+  third.commit();
+  scene.push(piece(11, 1, -20, 90));
+  for (let i = 0; i < 8; i++) {
+    const [main, mate] = step();
+    assert.equal(main.action, 'manual');
+    assert.equal(mate.action, 'move');
+    assert.equal(mate.phase, 'anchor');
+  }
+});
+test('a late blocker, changed P1 or inadequate split cap aborts rapid feeding', () => {
+  for (const change of [
+    (g) => (g.players[1].f.limit = 4),
+    (g) => g.players[0].f.obstacles.push({ x: 115, y: 0, radius: 36 }),
+    (g) => g.scene.push(g.piece(64, 7, 130, 165)),
+    (g) => g.scene.push(g.piece(11, 1, 15, 67)),
+    (g) => (g.players[0].f.partyHash = 'other'),
+    (g) => (g.players[0].f.editing = true),
+  ]) {
+    const g = supportGame();
+    g.two.radius = 200;
+    g.two.x = 310;
+    g.step();
+    assert.equal(g.step()[1].reason, 'Lining up pass');
+    change(g);
+    for (let i = 0; i < 6; i++) assert.notEqual(g.step()[1].action, 'split', String(change));
+  }
+});
+test('a blocked donor brakes before contact and follows a distant host instead of chasing prey', () => {
+  const { players, two, scene, step, piece } = supportGame();
+  players[0].f.editing = true;
+  two.x = 150;
+  step();
+  const brake = step()[1];
+  assert(brake.aim.x > 600);
+  two.x = 1500;
+  scene.push(piece(77, 8, 1680, 45));
+  for (let i = 0; i < 4; i++) {
+    const move = step()[1];
+    assert.equal(move.action, 'move');
+    assert.equal(move.reason, 'Returning to P1');
+    assert(move.aim.x < 600);
+  }
+});
+test('Teammate catches a manual split, can play, and passes to P1 after reunion', () => {
+  const { scene, players, one, two, step, piece } = supportGame();
+  one.radius = 70;
+  scene.push({ ...piece(11, 1, 80, 70), vx: 330 });
+  step();
+  assert.equal(step()[1].reason, 'Receiving mass');
+  scene.splice(2, 1, piece(12, 1, 0, 45, 75), piece(76, 8, 440, 64));
+  two.radius = 125;
+  assert.equal(step()[1].phase, 'play');
+  const attack = step()[1];
+  assert.equal(attack.action, 'split');
+  assert.equal(attack.outcome.owner, 8);
+  attack.commit();
+  scene.splice(2, 2, piece(21, 2, 254, 109, 55));
+  two.radius = 88;
+  one.radius = 100;
+  one.x = -2300;
+  assert.equal(step(210)[1].reason, 'Returning to P1');
+  one.x = 0;
+  step(130);
+  const pass = step()[1];
+  assert.equal(pass.action, 'split');
+  assert(pass.pass);
+  assert.equal(pass.outcome.owner, 1);
+  assert.equal(players[0].driver.pilot.context, null);
+});
+
+const { SpawnTracker } = require('../extension/decision/spawn.mjs');
+function distantGame() {
+  const g = supportGame();
+  const [a, b] = g.players;
+  a.hiddenOwners = [2, 8];
+  b.hiddenOwners = [1];
+  g.one.x = -5000;
+  g.scene.push(g.piece(75, 8, 480, 160));
+  const spawns = new SpawnTracker(1000);
+  Object.assign(b.f, { selfVerified: true, selfOwnerId: 2, count: 1 });
+  spawns.observe(b.f, 1000);
+  g.step(800);
+  return { ...g, spawns };
+}
+test('distant starter P2 uses one observed split to retry a spawn and keeps the same target', () => {
+  const { step, spawns, two, scene, piece, one } = distantGame();
+  const aim = step()[1];
+  assert.equal(aim.reason, 'Retrying distant spawn');
+  assert.equal(aim.action, 'move');
+  assert.equal(step(30, 0)[1].action, 'move');
+  const retry = step()[1];
+  assert.equal(retry.action, 'split');
+  assert.equal(retry.serverId, 75);
+  retry.commit();
+  spawns.sent(retry, 1930);
+  two.radius = 74;
+  scene.push(piece(27, 2, 310, 74));
+  for (let i = 0; i < 5; i++) {
+    const [main, mate] = step();
+    assert.equal(main.action, 'manual');
+    assert.equal(mate.action, 'move');
+    assert.equal(mate.serverId, 75);
+  }
+  one.x = 0;
+  assert(!step()[1].retrySpawn);
+});
+test('spawn retry is disabled for a loaded P2, nearby P1, uncertain identity, or stale party', () => {
+  for (const change of [
+    (g) => (g.players[1].f.mass = 24000),
+    (g) => (g.one.x = -400),
+    (g) => (g.players[1].f.allyUncertain = true),
+    (g) => (g.players[0].f.partyHash = 'other'),
+    (g) => (g.players[0].f.editing = true),
+    (g) => (g.players[1].teammate = false),
+    (g) => (g.players[1].hiddenOwners = []),
+    (g) => (g.players[1].f.disrupted = true),
+    (g) => g.scene.push(g.piece(17, 1, -4900, 60)),
+    (g) => (g.scene[2].radius = 30),
+    (g) => g.step(8200),
+  ]) {
+    const g = distantGame();
+    assert(g.step()[1].retrySpawn);
+    change(g);
+    for (let i = 0; i < 4; i++) assert(!g.step()[1].retrySpawn, String(change));
+  }
+});
+test('spawn retry budget survives death, rejects a spent life and expires after 45 seconds', () => {
+  const spawns = new SpawnTracker(1000);
+  const frame = {
+    lobby: 'a',
+    count: 1,
+    mass: 4000,
+    selfOwnerId: 2,
+    alive: true,
+    selfVerified: true,
+  };
+  const retry = { retrySpawn: true, serverId: 7, outcome: { owner: 88 } };
+  for (const t of [1200, 6500, 11000, 56000]) {
+    const f = { ...frame };
+    spawns.observe(f, t);
+    if (t === 11000) assert(!f.spawn);
+    else {
+      assert(f.spawn);
+      spawns.sent(retry, t + 1000);
+      spawns.sent(retry, t + 1050);
+      assert(spawns.attempts.length <= 2);
+    }
+    spawns.observe({ ...frame, count: 0, alive: false }, t + 2000);
+  }
+  spawns.observe({ ...frame, mass: 25000 }, 60000);
+  const small = { ...frame };
+  spawns.observe(small, 61000);
+  assert(!small.spawn);
+});
+
+test('P2 holds its position for a respawning P1 and still escapes danger', () => {
+  const { step, scene, players, piece } = supportGame();
+  players[0].f.partyHash = 'unavailable';
+  players[1].f.waitForHost = true;
+  scene.push(piece(76, 8, 900, 50));
+  step();
+  const hold = step()[1];
+  assert.equal(hold.reason, 'Waiting for P1');
+  assert.deepEqual(hold.aim, { x: 600, y: 300 });
+  scene.push(piece(77, 8, 420, 210));
+  assert.equal(step()[1].reason, 'Escaping');
+});
+test('a teammate that reached P1 can no longer sacrifice that life for a closer spawn', () => {
+  const spawns = new SpawnTracker(1000);
+  const base = {
+    lobby: 'a',
+    count: 1,
+    selfOwnerId: 2,
+    selfVerified: true,
+    alive: true,
+    mass: 4000,
+  };
+  const team = {
+    partyConfirmed: true,
+    local: { x: 100, y: 0, radius: 100 },
+    lead: { x: 310, y: 0, radius: 105 },
+  };
+  spawns.observe({ ...base }, 1100, team);
+  const later = { ...base };
+  spawns.observe(later, 2550);
+  assert(!later.spawn);
 });

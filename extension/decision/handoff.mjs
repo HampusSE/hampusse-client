@@ -32,10 +32,12 @@ export function handoff(team, state, f) {
   if (own.length !== f.count) return null;
   const sources = team.support ? own : team.pieces;
   const receivers = team.support ? team.pieces : own;
+  const rapid = !!team.turn?.rapid;
+  if (rapid && (!team.turn.feedingHost || !team.partner || !team.partyConfirmed)) return null;
   if (
     receivers.length !== 1 ||
     !sources.length ||
-    sources.length > 8 ||
+    sources.length > (rapid ? 64 : 8) ||
     sources.length * 2 > mode.limit ||
     (sources.length > 1 && !team.consolidate)
   )
@@ -46,7 +48,21 @@ export function handoff(team, state, f) {
   const total = sources.reduce((sum, p) => sum + p.radius ** 2, 0);
   const quick = !!team.turn;
   const maxRatio = quick && team.turn.feedingHost ? 6 : 3.1;
-  if (receiver.radius < radius * (quick ? 0.91 : 0.99) || receiver.radius > radius * maxRatio)
+  if (rapid) {
+    // When P1 has just respawned, the first halves may still be too big.
+    // Only start if further splits can fit under the actual HUD cap.
+    let largest = radius,
+      pieces = sources.length;
+    do {
+      if (largest < mode.rules.minRadius * 1.6 || pieces > 64 || pieces * 2 > mode.limit)
+        return null;
+      pieces *= 2;
+      largest /= Math.SQRT2;
+    } while (largest * 1.25 > receiver.radius);
+  } else if (
+    receiver.radius < radius * (quick ? 0.91 : 0.99) ||
+    receiver.radius > radius * maxRatio
+  )
     return null;
 
   // Space launches all eligible cells together. Don't strand an outlier or
@@ -56,12 +72,13 @@ export function handoff(team, state, f) {
     const d = distance(p, receiver);
     if (
       p.radius < mode.rules.minRadius * 1.6 ||
-      d < receiver.radius + p.radius * 0.48 ||
+      d < receiver.radius + p.radius * (rapid ? 0.22 : 0.48) ||
       d > receiver.radius + p.radius * 4.5
     )
       return null;
     if (d > receiver.radius * (quick ? 0.95 : 0.85) + p.radius * mode.rules.reach) ready = false;
   }
+  if (rapid && !ready) return null;
   const participants = [receiver, ...sources];
   const ids = new Set(participants.map((p) => p.serverId));
   if (ids.size !== participants.length) return null;
@@ -151,7 +168,11 @@ export function handoff(team, state, f) {
     targetId: receiver.id,
     pass: true,
     privateParty: team.privateParty,
-    cooldown: quick ? 300 + Math.round(Math.max(f.ping || 0, team.partner.ping || 0) * 0.8) : 1100,
+    cooldown: rapid
+      ? Math.max(70, Math.round(Math.max(f.ping || 0, team.partner.ping || 0) * 0.75) + 35)
+      : quick
+        ? 300 + Math.round(Math.max(f.ping || 0, team.partner.ping || 0) * 0.8)
+        : 1100,
     confirmations: quick ? 2 : 3,
     outcome: {
       owner: receiver.ownerId,
@@ -159,6 +180,8 @@ export function handoff(team, state, f) {
       peerPacket: team.partner.networkAt,
       packet: f.networkAt,
       receiverId: receiver.serverId,
+      count: sources.length,
+      largest: radius,
       mass: total,
       received: receiver.radius ** 2,
     },

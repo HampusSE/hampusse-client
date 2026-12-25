@@ -32,6 +32,9 @@ function createDock(onAction, focus) {
     [data-id=toggle]{min-width:86px;background:#2c3028}
     [data-id=link],[data-id=toggle][aria-pressed=true]{background:#e2ee78;color:#1b2010}
     [data-id=toggle]:before{content:'';width:5px;height:5px;border-radius:50%;background:currentColor;opacity:.7}
+    [data-id=style]{color:#b4bba9;gap:6px}
+    [data-id=style][aria-pressed=true]{color:#e2ee78;background:#252a21}
+    [data-id=style]:after{content:'⇄';opacity:.75}
     [data-id=rings]{width:32px;padding:0;color:#8f9788}
     [data-id=rings][aria-pressed=true]{color:#e2ee78}
     [data-id=unlink]{color:#b4bba9;font-weight:500}
@@ -46,6 +49,7 @@ function createDock(onAction, focus) {
       <div class="row"><nav aria-label="Game windows"></nav>
       <div class="tools">
         <button data-id="link" title="Link this game using the browser debugger">Link game</button>
+        <button data-id="style" hidden title="Switch between supporting P1 and regular Auto">Teammate</button>
         <button data-id="toggle" hidden title="F2 toggles Auto · F8 stops everyone">Auto off</button>
         <button data-id="rings" hidden title="Toggle cell rings" aria-label="Cell rings">
           <svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.5"/><circle cx="10" cy="10" r="3"/></svg></button>
@@ -110,6 +114,7 @@ function createDock(onAction, focus) {
       auto,
       rings,
       pending,
+      data.teammate,
       data.retry,
       data.tile,
       data.tiled,
@@ -121,6 +126,12 @@ function createDock(onAction, focus) {
     buttons.tile.hidden = !data.tile;
     text(buttons.tile, data.tiled ? 'Restore' : 'Tile');
     buttons.retry.hidden = !data.retry;
+    buttons.style.hidden = !linked || leader || role === 'scout';
+    text(buttons.style, data.teammate ? 'Teammate' : 'Regular');
+    buttons.style.setAttribute('aria-pressed', String(!!data.teammate));
+    buttons.style.title = data.teammate
+      ? 'Feed P1 and receive returns · click for regular Auto'
+      : 'Regular Auto · click to support P1';
     buttons.toggle.hidden = !linked || role === 'scout';
     buttons.rings.hidden = buttons.unlink.hidden = !linked;
     buttons.scout.hidden = buttons.mate.hidden = !linked || !leader;
