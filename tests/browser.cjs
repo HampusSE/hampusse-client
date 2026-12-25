@@ -39,6 +39,41 @@ async function run() {
     },
   );
   try {
+    const { nativeAction } = require('../extension/team-setup.mjs');
+    const invite = await ctx.newPage();
+    await invite.setContent(
+      '<div id="pId"><span>28</span></div><div id="pServer"><span>Beta2</span></div><div id="popup-party"><p id="popup-party-text">Captain has invited you to a party.</p><button id="btn-accept" onclick="window.accepted=true">Accept</button></div><canvas hidden id="party-canvas"></canvas>',
+    );
+    const accept = (options = {}) =>
+      invite.evaluate(
+        '(' +
+          nativeAction.toString() +
+          ')("accept",' +
+          JSON.stringify({
+            sent: true,
+            sentAt: Date.now(),
+            id: 28,
+            other: 12,
+            server: 'Beta2',
+            leader: 'Captain',
+            ...options,
+          }) +
+          ')',
+      );
+    for (const options of [
+      { leader: 'Other' },
+      { sent: false },
+      { sentAt: Date.now() - 4000 },
+      { other: 28 },
+    ])
+      assert.equal(await accept(options), false);
+    await invite.locator('#popup-party').evaluate((p) => (p.dataset.senderId = '11'));
+    assert.equal(await accept(), false);
+    await invite.locator('#popup-party').evaluate((p) => delete p.dataset.senderId);
+    assert.equal(await invite.evaluate(() => !!window.accepted), false);
+    assert.equal(await accept(), true);
+    assert.equal(await invite.evaluate(() => window.accepted), true);
+    await invite.close();
     const errors = [];
     ctx.on('weberror', (err) => errors.push(err.error().message));
     await ctx.route('https://play.gota.io/**', (route) =>

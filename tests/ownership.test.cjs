@@ -83,3 +83,57 @@ test('shared store accepts only complete, fresh correlated ownership', () => {
   assert.equal(store.read(1300).cells[0].ownerId, null);
   assert.equal(store.update({ ...snapshot, observedAt: 1250 }, 1300), false);
 });
+
+test('overlapping opponents preserve only the independently verified local player', () => {
+  const { owner, cells, hud, write } = fixture();
+  write(9, 50, 60, 8, 88);
+  const result = owner.enrich(cells, hud, 1300);
+  assert.equal(result.ownershipVerified, false);
+  assert.equal(result.selfVerified, true);
+  const store = new CellStore();
+  store.update({ ...result, count: 1, observedAt: 1300 }, 1300);
+  const state = store.read(1300);
+  assert.equal(state.selfVerified, true);
+  assert.equal(state.ownershipVerified, false);
+  assert.equal(state.cells[0].ownerId, 500);
+  assert.equal(state.cells[1].ownerId, null);
+  assert.equal(store.read(1400).selfVerified, false);
+  assert.equal(owner.enrich(cells, { ...hud, cells: 2 }, 1300).selfVerified, false);
+});
+test('overlap on the local cell withholds identity for pairing too', () => {
+  const { owner, cells, hud, write } = fixture();
+  write(9, 10, 20, 5, 88);
+  const result = owner.enrich(cells, hud, 1300);
+  assert.equal(result.selfVerified, false);
+});
+
+test('hidden tracking reads updated network targets, vetoes attacks and expires with the feed', () => {
+  const { owner, hud, memory, packet } = fixture();
+  const f = new Float32Array(memory.buffer);
+  f[16 + 3 * 8 + 3] = 130;
+  owner.observePacket(packet, 1300);
+  const b = owner.background(hud, 1301);
+  assert.equal(b.cells[0].x, 130);
+  assert.equal(b.selfVerified, true);
+  assert.equal(b.ownershipVerified, false);
+  assert.equal(owner.background({ ...hud, id: 77 }, 1301), null);
+  assert.equal(owner.background({ ...hud, cells: 2 }, 1301), null);
+  assert.equal(owner.background(hud, 1550), null);
+});
+
+test('one unknown opponent does not turn a verified ally into a threat', () => {
+  const { owner, cells, hud } = fixture();
+  const result = owner.enrich(
+    [...cells, { id: 1003, x: 500, y: 25, radius: 14, isPlayer: true }],
+    hud,
+    1300,
+  );
+  const store = new CellStore();
+  store.update({ ...result, count: 1, observedAt: 1300 }, 1300);
+  const state = store.read(1300);
+  assert.equal(state.ownershipVerified, false);
+  assert.deepEqual(
+    state.cells.map((c) => c.ownerId),
+    [500, 77, null],
+  );
+});

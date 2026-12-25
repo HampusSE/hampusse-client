@@ -30,6 +30,7 @@ function room(f, id) {
 
 function setAuto(game, on) {
   game.auto = on && game.role !== 'scout';
+  if (!game.auto) game.life = null;
   game.driver.pause(true);
   game.publish();
 }
@@ -61,6 +62,7 @@ export function unlink(id, reason = '') {
   if (!game) return;
   games.delete(id);
   clearInterval(game.timer);
+  if (primary?.layout?.has(id)) restoreLayout(primary);
   game.ready = false;
   game.driver.pause(true);
   game.session.close().catch(() => {});
@@ -140,6 +142,7 @@ function create(id, setup) {
     () => {},
     (owner, f, result) => {
       const group = squad(game, players());
+      if (group.team?.movementOnly) return false;
       if (result.pass) {
         if (
           group.uncertain ||
@@ -163,7 +166,7 @@ function create(id, setup) {
   game.publish = () => {
     game.sent = Date.now();
     const f = tracker.radarSnapshot;
-    const good = f && store.read().ownershipVerified;
+    const good = f && store.read().selfVerified;
     const mode = good ? readMode(f).name : '';
     const label =
       Date.now() - game.noticeAt < 2800
@@ -172,17 +175,17 @@ function create(id, setup) {
           ? game.auto
             ? game.driver.status
             : mode + ' · ' + f.cells.length + ' cells'
-          : game.label;
+          : f?.issue || game.label;
+    const recentPass = players().find(
+      (p) =>
+        p.driver?.pilot.lastPassAt &&
+        Date.now() - p.driver.pilot.lastPassAt < 4000 &&
+        (p === game || p === primary || game === primary),
+    );
     const joining = game === primary && (opening || pending.values().next().value?.action);
     const child =
       game === primary &&
-      players().find(
-        (g) =>
-          g.setup?.label &&
-          g.role !== 'scout' &&
-          !g.setup.cancelled &&
-          g.setup.label !== 'In party',
-      );
+      players().find((g) => g.setup?.label && g.role !== 'scout' && !g.setup.cancelled);
     send(id, {
       pending: joining || '',
       retry:
@@ -193,6 +196,8 @@ function create(id, setup) {
           ['Check party', 'Party ended', 'Press Play'].includes(game.setup.label) ||
           game.setup.label?.startsWith('Select ')),
       linked: true,
+      tile: primary === game && games.size >= 2,
+      tiled: !!game.layout,
       auto: game.auto,
       steering: !!(f && !f.menu && f.count > 0 && !game.isDestroyed()),
       rings: game.rings,
@@ -203,11 +208,59 @@ function create(id, setup) {
         ? joining === 'mate'
           ? 'Opening teammate…'
           : 'Opening scout…'
-        : game.setup?.label || child?.setup.label || '',
+        : recentPass
+          ? 'P' + (recentPass.index + 1) + ' passed mass'
+          : game.setup?.label ||
+            (child
+              ? child.setup.label +
+                ' · P' +
+                (child.index + 1) +
+                ' ' +
+                (child.tracker.radarSnapshot?.background
+                  ? 'background'
+                  : child.auto
+                    ? child.tracker.radarSnapshot?.issue || child.driver.status
+                    : 'manual')
+              : ''),
+
       radar: radar.read(id),
     });
   };
   return game;
+}
+
+async function recoverPlayer(game, f) {
+  if (!game.auto || game.role === 'scout' || !f.lobby || readMode(f).name !== 'Beta2') return;
+  if (f.count > 0 && f.selfVerified && !f.menu) {
+    if (game.life?.id !== f.selfOwnerId || game.life?.lobby !== f.lobby || game.life.deadAt)
+      game.life = { id: f.selfOwnerId, lobby: f.lobby, attempts: 0 };
+    return;
+  }
+  const life = game.life;
+  if (
+    !life ||
+    life.lobby !== f.lobby ||
+    f.count !== 0 ||
+    f.menu ||
+    f.editing ||
+    game.editing ||
+    f.error
+  )
+    return;
+  const now = Date.now();
+  life.deadAt ??= now;
+  f.issue = 'Waiting to respawn';
+  if (now - life.deadAt < 1500 || now < life.retryAt) return;
+  if (life.attempts >= 2) {
+    f.issue = 'Check respawn';
+    return;
+  }
+  life.retryAt = now + 3500;
+  const key = await game.session.party('respawn', { server: f.server, id: life.id });
+  if (!key || game.isDestroyed() || !game.auto || life !== game.life || game.editing) return;
+  life.attempts++;
+  await game.session.respawn(key);
+  f.issue = 'Respawning';
 }
 
 async function observe(game) {
@@ -278,7 +331,10 @@ async function observe(game) {
       : !f.hasMemory
         ? 'Rings only · unknown game version'
         : f.cells.length + ' cells · checking owner';
-  if (game.auto) await driver.tick();
+  if (game.auto) {
+    await recoverPlayer(game, f);
+    await driver.tick();
+  }
 }
 
 async function poll(game) {
@@ -393,6 +449,59 @@ async function add(game, role) {
   }
 }
 
+async function restoreLayout(game) {
+  const layout = game.layout;
+  game.layout = null;
+  if (!layout) return;
+  for (const [id, win] of layout) {
+    try {
+      const tab = await chrome.tabs.get(id);
+      if (tab.windowId !== win.id || !playable(tab)) continue;
+      const { left, top, width, height, state } = win;
+      await chrome.windows.update(
+        win.id,
+        state === 'normal' ? { left, top, width, height } : { state },
+      );
+    } catch {}
+  }
+}
+async function tileGames(game) {
+  if (game.layout) return restoreLayout(game);
+  const tabs = await Promise.all(players().map((g) => chrome.tabs.get(g.id)));
+  if (
+    tabs.length < 2 ||
+    new Set(tabs.map((t) => t.windowId)).size !== tabs.length ||
+    tabs.some((t) => !t.active || !playable(t))
+  )
+    throw Error('Use separate game windows');
+  const wins = await Promise.all(tabs.map((t) => chrome.windows.get(t.windowId)));
+  let area = await chrome.tabs.sendMessage(game.id, { type: 'workArea' }, { frameId: 0 });
+  if (wins[0].state === 'maximized' && wins[0].width >= 1200) {
+    const w = wins[0];
+    area = { left: w.left + 8, top: w.top + 8, width: w.width - 16, height: w.height - 16 };
+  }
+  if (!area || area.width < 1000 || area.height < 550 || game.isDestroyed())
+    throw Error('Maximize P1 to tile');
+  game.layout = new Map(tabs.map((t, i) => [t.id, wins[i]]));
+  try {
+    const side = Math.max(500, Math.round(area.width * 0.32)),
+      height = Math.floor(area.height / (tabs.length - 1));
+    for (const [i, w] of wins.entries()) {
+      if (!game.layout || game.isDestroyed()) return;
+      if (w.state !== 'normal') await chrome.windows.update(w.id, { state: 'normal' });
+      await chrome.windows.update(w.id, {
+        left: area.left + (i ? area.width - side : 0),
+        top: area.top + (i ? height * (i - 1) : 0),
+        width: i ? side : area.width - side,
+        height: i ? height : area.height,
+      });
+    }
+  } catch {
+    await restoreLayout(game);
+    throw Error('Cannot resize game windows');
+  }
+}
+
 export async function control(id, action) {
   const game = games.get(id);
   if (action === 'stopAll') return stopAll();
@@ -403,6 +512,21 @@ export async function control(id, action) {
     return link(id, setup);
   }
   if (!game) return;
+  if (action === 'tile' && primary === game && !game.tiling) {
+    game.tiling = true;
+    try {
+      await tileGames(game);
+      if (!game.layout && players().length > 1) {
+        game.notice = 'Layout restored';
+        game.noticeAt = Date.now();
+      }
+    } catch (e) {
+      game.notice = e.message.slice(0, 55);
+      game.noticeAt = Date.now();
+    } finally {
+      game.tiling = false;
+    }
+  }
   if (action === 'unlink') unlink(id);
   if (action === 'toggle') setAuto(game, !game.auto);
   if (action === 'rings') {

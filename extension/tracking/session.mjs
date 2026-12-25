@@ -139,6 +139,18 @@ export class Session {
     await this.command('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
     return true;
   }
+  async respawn(letter) {
+    if (!/^[A-Z]$/.test(letter)) return;
+    const code = letter.charCodeAt(0);
+    const key = {
+      code: 'Key' + letter,
+      key: letter.toLowerCase(),
+      windowsVirtualKeyCode: code,
+      nativeVirtualKeyCode: code,
+    };
+    await this.command('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...key });
+    await this.command('Input.dispatchKeyEvent', { type: 'keyUp', ...key });
+  }
   space(down) {
     return this.command('Input.dispatchKeyEvent', {
       type: down ? 'rawKeyDown' : 'keyUp',

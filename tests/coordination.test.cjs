@@ -157,3 +157,55 @@ test('a shared contact stops showing as remote when it enters local vision', () 
   radar.update(1, { ...frame, observedAt: 1070, cells: [], partyHash: 'other' }, 1070);
   assert.equal(radar.read(1, true, 1070).cells.length, 0);
 });
+
+test('simultaneous split families on opposite sides are both detected', () => {
+  const reads = new SplitReads();
+  reads.update([piece(1, 0, 100), piece(2, 1200, 100)], 1000);
+  const event = reads
+    .update([piece(1, 0, 71), piece(3, 120, 71), piece(2, 1200, 71), piece(4, 1320, 71)], 1050)
+    .get(2);
+  assert.deepEqual([...event.pieces].sort(), [1, 2, 3, 4]);
+});
+test('Beta2 uses the rush split settings from its actual server row', () => {
+  assert.equal(readMode({ server: 'Beta2', mode: 'Rush Split (128x)', limit: 384 }).name, 'Beta2');
+});
+test('distant, newly appeared pieces do not block a verified local split', () => {
+  const step = replay();
+  const others = [
+    piece(3, 155, 40),
+    ...Array.from({ length: 400 }, (_, i) => ({
+      ...piece(i + 10, 5000 + i, 50, 5),
+      vx: null,
+      vy: null,
+    })),
+  ];
+  assert(Array.from({ length: 6 }, () => step(others)).some((d) => d.action === 'split'));
+});
+
+test('P1 remains party leader while P2 receives a four-piece pass', () => {
+  const a = view(0, 0),
+    b = view(1, 240);
+  for (const v of [a, b])
+    Object.assign(v.tracker.radarSnapshot, { partyHash: null, inParty: true });
+  b.setup = { party: { confirmed: true, accepted: true, lobby: 'A', hostId: 1, mateId: 2 } };
+  a.tracker.radarSnapshot.count = 4;
+  const cells = a.tracker.store.read().cells;
+  cells[0].radius = 92;
+  for (let id = 3; id <= 5; id++) cells.push({ ...piece(id, id * 6, 85, 1), isSelf: true });
+  const host = pairing(a, b, 1000),
+    mate = pairing(b, a, 1000);
+  assert(host.privateParty && mate.privateParty);
+  assert(host.consolidate && host.support && mate.consolidate && !mate.support);
+  b.tracker.radarSnapshot.inParty = false;
+  assert.equal(pairing(a, b, 1000).partyConfirmed, false);
+});
+
+test('a modestly larger P2 can receive without changing party leadership', () => {
+  const a = view(0, 0),
+    b = view(1, 250);
+  b.tracker.store.read().cells[0].radius = 112;
+  assert(pairing(a, b, 1000).support);
+  assert(!pairing(b, a, 1000).support);
+  a.auto = false;
+  assert(pairing(b, a, 1000).support);
+});

@@ -51,6 +51,7 @@ function createDock(onAction, focus) {
           <svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.5"/><circle cx="10" cy="10" r="3"/></svg></button>
         <button data-id="mate" hidden title="Match my server and start with my current Auto setting"><svg viewBox="0 0 20 20"><circle cx="7" cy="6" r="3"/><path d="M1.5 16v-1a5.5 4 0 0 1 11 0v1M16 5v6m-3-3h6"/></svg>Teammate</button>
         <button data-id="scout" hidden title="Spectate this server in another window"><svg viewBox="0 0 20 20"><path d="M1 10Q10-3 19 10Q10 23 1 10Z"/><circle cx="10" cy="10" r="2.7"/></svg>Scout</button>
+        <button data-id="tile" hidden title="Keep both games visible side by side">Tile</button>
         <button data-id="retry" hidden title="Match the main player’s server and try the party again">Join P1</button>
         <button data-id="unlink" hidden>HUD only</button>
       </div></div>
@@ -61,6 +62,19 @@ function createDock(onAction, focus) {
   const buttons = Object.fromEntries(
     [...root.querySelectorAll('.tools button')].map((btn) => [btn.dataset.id, btn]),
   );
+  // A split sends Space. A focused button would also click on keyup, even
+  // if F8 had already stopped both players in the meantime.
+  root.addEventListener(
+    'click',
+    (event) => {
+      if (event.isTrusted) event.target.closest('button')?.blur();
+    },
+    true,
+  );
+  root.addEventListener('keydown', (event) => {
+    if (event.code === 'Space' && buttons.toggle.getAttribute('aria-pressed') === 'true')
+      event.preventDefault();
+  });
   const compact = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 });
   let waiting = '',
     timer,
@@ -89,10 +103,23 @@ function createDock(onAction, focus) {
     const { linked, role, leader, auto, rings, pending } = data;
     const label = [data.reason, data.label, data.team].filter(Boolean).join(' · ');
     text(output, label);
-    const next = [linked, role, leader, auto, rings, pending, data.retry, waiting].join(',');
+    const next = [
+      linked,
+      role,
+      leader,
+      auto,
+      rings,
+      pending,
+      data.retry,
+      data.tile,
+      data.tiled,
+      waiting,
+    ].join(',');
     if (next === signature) return;
     signature = next;
     buttons.link.hidden = !!linked;
+    buttons.tile.hidden = !data.tile;
+    text(buttons.tile, data.tiled ? 'Restore' : 'Tile');
     buttons.retry.hidden = !data.retry;
     buttons.toggle.hidden = !linked || role === 'scout';
     buttons.rings.hidden = buttons.unlink.hidden = !linked;

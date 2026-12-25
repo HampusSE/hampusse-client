@@ -114,21 +114,77 @@ test('after a name edit the player still joins the selected server and keeps tha
   assert.equal(actions[1].action, 'spawn');
   assert.equal(actions[1].data.name, undefined);
 });
-test('reverse party invite is scoped to the two linked IDs and never double accepted', async () => {
+test('only P1 may invite, including after a failed attempt', async () => {
   const { tick, actions, host, mate } = pair();
   const original = host.session.party;
   host.session.party = (action, data) => (action === 'invite' ? false : original(action, data));
+  assert.equal(await tick(), 'Check P1 chat');
+  assert.deepEqual(actions, []);
+  host.session.party = original;
+  mate.setup.party.lookupAt = 0;
   assert.equal(await tick(), 'Invite sent');
-  assert.equal(actions[0].id, 28);
-  assert.equal(actions[0].data.other, 12);
   host.info.pending = true;
+  assert.equal(await tick(), 'Check invite');
+  assert.equal(actions.length, 1);
+  host.info.pending = false;
+  mate.info.pending = true;
   await tick();
   await tick();
   assert.equal(actions.length, 2);
+  assert.equal(actions[1].id, 28);
   assert.equal(actions[1].action, 'accept');
-  assert.equal(actions[1].data.other, 28);
-  host.info.pending = false;
-  host.info.members = [28];
-  mate.info.members = [12];
+  assert.equal(actions[1].data.other, 12);
+});
+test('a chat draft always wins over a party command', async () => {
+  const { tick, actions, host } = pair();
+  host.info.draft = true;
+  assert.equal(await tick(), 'Clear P1 chat draft to invite');
+  assert.equal(actions.length, 0);
+});
+test('an unrelated ambiguous cell does not block the party; missing self proof still does', async () => {
+  const { tick, actions, mate } = pair();
+  const frame = mate.frame;
+  Object.assign(frame, {
+    ownershipVerified: false,
+    selfVerified: true,
+    ownershipSource: 'wasm-correlated-v1',
+    alive: true,
+    menu: false,
+    count: 1,
+    networkAt: Date.now(),
+    cells: [{ ownerId: 28, isSelf: true }, { ownerId: null }],
+  });
+  frame.networkAt -= 400;
+  await tick();
+  assert.equal(actions.length, 0);
+  frame.networkAt = Date.now();
+  frame.count = 2;
+  await tick();
+  assert.equal(actions.length, 0);
+  frame.count = 1;
+  assert.equal(await tick(), 'Invite sent');
+  assert.equal(actions[0].data.other, 28);
+});
+
+test('private invite is initiated once by P1 and confirmed by both native panels', async () => {
+  const { host, mate, tick, actions } = pair();
+  host.info.name = 'Captain';
+  assert.equal(await tick(), 'Invite sent');
+  host.info.inParty = mate.info.pending = true;
+  assert.equal(await tick(), 'Invite accepted');
+  mate.info.pending = false;
+  mate.info.inParty = true;
   assert.equal(await tick(), 'In party');
+  mate.setup.party.next = 0;
+  assert.equal(await tick(), 'In party');
+  assert.deepEqual(
+    actions.map((a) => [a.id, a.action]),
+    [
+      [12, 'invite'],
+      [28, 'accept'],
+    ],
+  );
+  assert.equal(actions[1].data.leader, 'Captain');
+  mate.info.inParty = false;
+  assert.equal(await tick(), 'Party ended');
 });

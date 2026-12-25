@@ -9,6 +9,8 @@ export function installStateInspector() {
     canvas = null,
     enabled = false,
     frame = 0;
+  let nextPanelCheck = 0,
+    panels = [];
   let error = null,
     drawn = 0;
   const finite = (...v) => v.every(Number.isFinite);
@@ -32,7 +34,10 @@ export function installStateInspector() {
       const snapshot = adapter.read();
       ownershipState = {
         ownershipVerified: snapshot.ownershipVerified === true,
+        selfVerified: snapshot.selfVerified === true,
         ownershipSource: snapshot.ownershipSource,
+        background: !!snapshot.background,
+        issue: snapshot.issue,
         selfOwnerId: snapshot.selfOwnerId,
         alive: snapshot.alive === true,
         networkAt: snapshot.networkAt,
@@ -46,6 +51,7 @@ export function installStateInspector() {
         bounds: snapshot.bounds,
         endpoint: snapshot.endpoint,
         party: snapshot.party,
+        inParty: snapshot.inParty,
         server: snapshot.server,
         mode: snapshot.mode,
         ping: snapshot.ping,
@@ -98,10 +104,21 @@ export function installStateInspector() {
             : cell.isSelf === true
               ? '#85e3ac'
               : '#f5d547';
-        ctx.lineWidth = 1.5;
+        const enemy = !cell.isSelf && cell.id !== targetId && !allies.includes(cell.ownerId);
+        ctx.globalAlpha = enemy && snapshot.cells.length > 60 ? 0.57 : 1;
+        ctx.lineWidth = enemy && r < 35 ? 1 : 1.5;
         ctx.stroke();
         drawn++;
       }
+      ctx.globalAlpha = 1;
+      if (drawn && Date.now() >= nextPanelCheck) {
+        nextPanelCheck = Date.now() + 150;
+        panels = ['chat-panel', 'party-panel', 'extra-panel']
+          .map((id) => document.getElementById(id))
+          .filter((p) => p?.checkVisibility({ visibilityProperty: true }))
+          .map((p) => p.getBoundingClientRect());
+      }
+      if (drawn) for (const p of panels) ctx.clearRect(p.x, p.y, p.width, p.height);
       cells.clear();
       for (const [id, cell] of next) cells.set(id, cell);
       observedAt = Date.now();
@@ -126,7 +143,7 @@ export function installStateInspector() {
     canvas = document.createElement('canvas');
     canvas.id = 'hampusse-state-rings';
     canvas.style.cssText =
-      'position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:2147483646;';
+      'position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:2147483643;';
     document.documentElement.append(canvas);
     enabled = true;
     frame = requestAnimationFrame(() => render());
@@ -201,19 +218,26 @@ export function openScene(
     if (!ownership) return null;
     const hud = getHud(),
       data = ownership.enrich(read().cells, hud);
-    if (!data.ownershipVerified) return null;
+    if (!data.selfVerified) return null;
     const own = data.cells.filter((c) => c.isSelf === true);
     return own.length === hud.cells && hud.cells > 0 ? own : null;
   });
+  let lastMatrix = null,
+    missingSince = 0;
   scene.read = () => {
+    const hud = getHud();
+    const background = document.hidden && lastMatrix && ownership?.background(hud);
     const snapshot = {
-      ...read(),
+      ...(background ? { cells: background.cells, matrix: lastMatrix } : read()),
       endpoint:
         socket?.readyState === 1 ? new URL(socket.url).origin + new URL(socket.url).pathname : null,
       bounds: map.read(),
     };
     const code = document.querySelector('#party-code-input');
     snapshot.party = code?.readOnly ? code.value.trim() : '';
+    snapshot.inParty = !!document
+      .getElementById('party-canvas')
+      ?.checkVisibility({ visibilityProperty: true });
     snapshot.server = document.querySelector('#pServer span')?.textContent?.trim() || '';
     snapshot.mode =
       document.querySelector('#pMode span,#pGamemode span,#pGameMode span')?.textContent?.trim() ||
@@ -247,7 +271,6 @@ export function openScene(
       } catch {}
     }
 
-    const hud = getHud();
     const pieces = document.querySelector('#pCells span')?.textContent?.split('/');
     snapshot.count = Number(pieces?.[0]);
     snapshot.limit = Number(pieces?.[1]);
@@ -257,7 +280,20 @@ export function openScene(
       !menu.hidden &&
       menu.getAttribute('aria-hidden') !== 'true' &&
       menu.checkVisibility({ visibilityProperty: true });
-    return ownership ? { ...snapshot, ...ownership.enrich(snapshot.cells, hud) } : snapshot;
+    if (background && !snapshot.menu) return { ...snapshot, ...background };
+    if (!document.hidden && snapshot.matrix?.[0]) lastMatrix = snapshot.matrix;
+    if (!ownership) return snapshot;
+    const player = ownership.enrich(snapshot.cells, hud);
+    if (player.ownCount === 0 && hud.cells > 0 && !document.hidden && !snapshot.menu) {
+      missingSince ||= Date.now();
+      if (Date.now() - missingSince > 2200) {
+        ownership.dispose();
+        ownership = null;
+        retryAt = 0;
+        missingSince = 0;
+      }
+    } else missingSince = 0;
+    return { ...snapshot, ...player };
   };
   scene.dispose = () => {
     ownership?.dispose();

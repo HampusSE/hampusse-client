@@ -7,7 +7,8 @@ function readMode(frame = {}) {
     Number.isSafeInteger(frame.limit) && frame.limit > 0 && frame.limit <= 4096
       ? frame.limit
       : null;
-  const genericMode = /^(mega[ -]?split|ffa|free[ -]?for[ -]?all|solo)$/i.test(mode);
+  const genericMode =
+    /^(mega[ -]?split|rush[ -]?split(?:\s*\(\d+x\))?|ffa|free[ -]?for[ -]?all|solo)$/i.test(mode);
   const label = genericMode && /\bbeta\s*2\b/i.test(server) ? server : mode || server;
   const rules = {
     minRadius: 40,

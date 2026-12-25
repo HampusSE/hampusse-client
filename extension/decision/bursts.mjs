@@ -21,27 +21,37 @@ class SplitReads {
     for (const [owner, group] of groups) {
       const old = this.previous.get(owner);
       if (!old || group.size <= old.size) continue;
-      let parent = null,
-        after = 0,
-        before = 0;
+      const parents = [];
+      const children = [];
       for (const p of old.values()) {
-        before += p.radius ** 2;
         const next = group.get(p.serverId);
-        if (next && next.radius < p.radius * 0.83 && (!parent || parent.radius < p.radius))
-          parent = p;
+        if (next && next.radius < p.radius * 0.83) parents.push(p);
       }
-      if (!parent) continue;
+      if (!parents.length || parents.length * group.size > 75000) continue;
+      for (const t of group.values()) if (!old.has(t.serverId)) children.push(t);
       const pieces = new Set();
-      for (const t of group.values()) {
-        after += t.radius ** 2;
-        if (
-          (!old.has(t.serverId) || old.get(t.serverId).radius > t.radius * 1.2) &&
-          Math.hypot(parent.x - t.x, parent.y - t.y) < parent.radius * 3.5
-        )
-          pieces.add(t.serverId);
+      // A chain split can have several origins. Match each new piece to just one parent.
+      const families = parents.map((p) => ({ p, parts: [group.get(p.serverId)] }));
+      for (const c of children) {
+        let best = null,
+          nearest = 3.5;
+        for (const family of families) {
+          const p = family.p;
+          if (c.radius > p.radius * 0.84) continue;
+          const d = Math.hypot(c.x - p.x, c.y - p.y) / p.radius;
+          if (d < nearest) {
+            nearest = d;
+            best = family;
+          }
+        }
+        best?.parts.push(c);
       }
-      if (pieces.size >= 2 && after > before * 0.68 && after < before * 1.32)
-        this.events.set(owner, { pieces, until: stamp + 420 });
+      for (const { p, parts } of families) {
+        const fraction = parts.reduce((sum, t) => sum + t.radius ** 2, 0) / p.radius ** 2;
+        if (parts.length < 2 || fraction < 0.68 || fraction > 1.32) continue;
+        for (const t of parts) pieces.add(t.serverId);
+      }
+      if (pieces.size) this.events.set(owner, { pieces, until: stamp + 420 });
     }
     for (const [id, event] of this.events)
       if (event.until < stamp || !groups.has(id)) this.events.delete(id);

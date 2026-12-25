@@ -110,7 +110,10 @@ class Driver {
         !snapshot ||
         snapshot.editing ||
         snapshot.menu ||
-        (result.pass && (!snapshot.party || snapshot.party !== f.partyHash)) ||
+        (result.pass &&
+          (result.privateParty
+            ? !snapshot.inParty
+            : !snapshot.party || snapshot.party !== f.partyHash)) ||
         !snapshot.alive ||
         !snapshot.ownershipVerified ||
         snapshot.error ||
@@ -134,11 +137,18 @@ class Driver {
         !Array.isArray(snapshot.obstacles)
       )
         return;
-      const before = new Map(f.cells.map((c) => [c.serverId, c]));
+      const own = f.cells.filter((c) => c.isSelf);
+      const relevant = (c) =>
+        result.pass ||
+        c.isSelf ||
+        c.serverId === result.serverId ||
+        own.some((p) => Math.hypot(c.x - p.x, c.y - p.y) < p.radius * 5 + c.radius * 3);
+      const before = new Map(f.cells.filter(relevant).map((c) => [c.serverId, c]));
+      const currentCells = snapshot.cells.filter(relevant);
       const scale = Math.hypot(f.matrix[0], f.matrix[1]);
       if (
-        before.size !== snapshot.cells.length ||
-        snapshot.cells.some((c) => {
+        before.size !== currentCells.length ||
+        currentCells.some((c) => {
           const old = before.get(c.serverId);
           return (
             !old ||

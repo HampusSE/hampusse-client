@@ -34,19 +34,24 @@ function assess(state, frame, settings, now = Date.now(), allies = []) {
   const [a, b, c, d, e, f] = frame.matrix,
     scale = Math.hypot(a, b);
   if (!(scale > 0) || !(frame.width > 0 && frame.height > 0)) return wait('Waiting for camera');
-  if (state.cells.length > 512 || others.length * others.length * own.length > 120000)
-    return wait('Crowded scene');
+  // Unrelated changes on the far edge of the viewport shouldn't cancel a local read.
+  const moving = (c) => Number.isFinite(c.vx) && Number.isFinite(c.vy);
   if (
-    state.cells.some(
-      (p) =>
-        !p.isPlayer ||
-        !p.ownerId ||
-        !p.serverId ||
-        !Number.isFinite(p.vx) ||
-        !Number.isFinite(p.vy),
-    )
+    state.cells.some((c) => !c.isPlayer || !c.ownerId || !c.serverId) ||
+    own.some((c) => !moving(c))
   )
     return wait('Checking motion');
+  const nearby = others.filter((t) =>
+    own.some(
+      (p) =>
+        Math.hypot(t.x - p.x, t.y - p.y) <=
+        p.radius * (settings.reach + 2.5) +
+          t.radius * 3 +
+          (moving(t) ? Math.hypot(t.vx, t.vy) * 0.36 : 0),
+    ),
+  );
+  if (nearby.some((t) => !moving(t) && own.some((p) => t.radius > 0.6 * p.radius)))
+    return wait('Checking approaching cells');
   if (own.some((p) => p.radius < settings.minRadius)) return wait('A piece is too small');
   const lead = Math.min(0.35, settings.leadMs / 1000 + (now - state.observedAt) / 1000);
   const margin =
@@ -63,11 +68,21 @@ function assess(state, frame, settings, now = Date.now(), allies = []) {
   const obstacles = others.concat(frame.obstacles || []);
   for (const a of settings.team?.pieces || [])
     if (!others.some((o) => o.serverId === a.serverId)) obstacles.push(a);
-  if (obstacles.length * others.length * own.length * own.length > 180000)
-    return wait('Crowded scene');
+  const candidates = nearby
+    .filter(
+      (t) =>
+        moving(t) &&
+        own.some(
+          (p) =>
+            t.radius >= p.radius * settings.reward &&
+            t.radius * t.radius * margin <= (p.radius * p.radius) / 2,
+        ),
+    )
+    .sort((a, b) => b.radius - a.radius);
+  if (candidates.length > 24) candidates.length = 24;
   let result = null,
     reason = 'No smaller player in range';
-  for (const t of others) {
+  for (const t of candidates) {
     if (
       allies.includes(t.ownerId) ||
       t.protected ||
@@ -125,7 +140,26 @@ function assess(state, frame, settings, now = Date.now(), allies = []) {
         reason = 'Threat or boundary in split path';
         continue;
       }
-      const score = ((burst ? 1.8 : 1) * (t.radius * t.radius)) / (1 + distance / p.radius);
+      // Prefer a line that collects several exposed fragments on the same pass.
+      let bonus = 0;
+      if (burst)
+        for (const sibling of candidates) {
+          if (
+            sibling === t ||
+            sibling.ownerId !== t.ownerId ||
+            sibling.radius ** 2 * margin > p.radius ** 2 / 2
+          )
+            continue;
+          const sx = sibling.x + sibling.vx * leadTime - p.x,
+            sy = sibling.y + sibling.vy * leadTime - p.y;
+          const along = (sx * (x - p.x) + sy * (y - p.y)) / distance;
+          const lateral = Math.abs(sx * (y - p.y) - sy * (x - p.x)) / distance;
+          if (along > p.radius && along < settings.reach * p.radius && lateral < p.radius * 0.42)
+            bonus += sibling.radius ** 2;
+        }
+      const score =
+        ((burst ? 1.8 : 1) * (t.radius ** 2 + Math.min(t.radius ** 2, bonus * 0.6))) /
+        (1 + distance / p.radius);
       if (!result || score > result.score)
         result = {
           action: 'candidate',

@@ -259,6 +259,11 @@ function installHud(bridge) {
       </div>
       <span class="status" id="status"></span>
     </div>`;
+  // Return keyboard control to the game after closing the HUD editor.
+  root.addEventListener('click', (event) => {
+    if (event.isTrusted && !host.classList.contains('editing'))
+      event.target.closest('button')?.blur();
+  });
   const widgets = {};
   let layout = null,
     editing = false,
@@ -612,6 +617,45 @@ function installHud(bridge) {
     });
   }
   document.addEventListener('click', revealPanel, true);
+  // The game scales its own panes independently of the browser viewport.
+  // Move only the inner panel so its native controls and drag handle still work.
+  function dockPanel(id, side) {
+    const panel = document.getElementById(id);
+    if (!panel?.checkVisibility({ visibilityProperty: true }) || !panel.offsetHeight) return;
+    const rect = panel.getBoundingClientRect();
+    const scale = rect.height / panel.offsetHeight;
+    if (!scale) return;
+    const top = rect.top - (parseFloat(panel.style.getPropertyValue('--hse-offset')) || 0) * scale;
+    let y = top;
+    const current = (parseFloat(panel.style.getPropertyValue('--hse-inset')) || 0) * scale;
+    const margin = side === 'left' ? rect.left - current : innerWidth - rect.right + current;
+    let dx = 0;
+    if (margin < Math.max(80, innerWidth * 0.065) && top < innerHeight * 0.45) {
+      y = 12;
+      dx = (side === 'left' ? 1 : -1) * (12 - margin);
+      const left = rect.left - current + dx;
+      const boxes = Object.values(widgets)
+        .filter((w) => !w.classList.contains('hidden'))
+        .concat(document.getElementById('hse-dock') || [])
+        .map((w) => w.getBoundingClientRect())
+        .sort((a, b) => a.top - b.top);
+      for (const box of boxes) {
+        if (
+          left < box.right &&
+          left + rect.width > box.left &&
+          y + rect.height + 8 > box.top &&
+          y < box.bottom + 8
+        )
+          y = box.bottom + 8;
+      }
+    }
+    const inset = Math.round(dx / scale) + 'px';
+    if (panel.style.getPropertyValue('--hse-inset') !== inset)
+      panel.style.setProperty('--hse-inset', inset);
+    const offset = Math.round((Math.min(y, innerHeight - rect.height - 8) - top) / scale) + 'px';
+    if (panel.style.getPropertyValue('--hse-offset') !== offset)
+      panel.style.setProperty('--hse-offset', offset);
+  }
   function tick() {
     if (stopped) return;
     const menu = document.querySelector('#main');
@@ -624,6 +668,8 @@ function installHud(bridge) {
     );
     if (editing && host.classList.contains('lobby')) root.querySelector('#edit').click();
     if (!host.hidden && !host.classList.contains('lobby') && !document.hidden) {
+      dockPanel('party-panel', 'left');
+      dockPanel('extra-panel', 'right');
       for (const [target, source] of [
         ['mass-value', 'pMass'],
         ['pieces-value', 'pCells'],

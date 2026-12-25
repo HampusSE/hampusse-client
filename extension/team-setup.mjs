@@ -16,13 +16,44 @@ export function nativeAction(action, data, frame) {
     '';
   const region = (row) =>
     row?.closest('[data-region]')?.dataset.region || row?.closest('tbody')?.id || '';
-  const server = el('pServer')?.querySelector('span')?.textContent?.trim() || '';
+  const connected = el('pServer')?.querySelector('span')?.textContent?.trim() || '';
+  // Before Play the selected row is authoritative. The HUD still shows the previous match.
+  const choosing =
+    shown(el('main')) &&
+    !(Number(el('pCells')?.querySelector('span')?.textContent?.split('/')[0]) > 0);
+  const server = (choosing && rowName(selected)) || connected;
   const popup = el('popup-party');
   const inviteButton = popup?.querySelector('#btn-accept, [data-action="accept"]');
   const pending = shown(popup) && shown(inviteButton);
   const code = el('party-code-input');
   const party = code?.readOnly && /^[a-z0-9_-]{3,48}$/i.test(code.value) ? code.value : '';
   const menu = shown(el('main'));
+  if (action === 'respawn') {
+    if (
+      menu ||
+      pending ||
+      server !== data.server ||
+      id !== data.id ||
+      !id ||
+      !frame ||
+      Date.now() - frame.observedAt > 200 ||
+      frame.count !== 0 ||
+      frame.menu ||
+      Number(el('pCells')?.querySelector('span')?.textContent?.split('/')[0]) !== 0 ||
+      document.activeElement?.matches('input,textarea,select,[contenteditable=true]') ||
+      document.querySelector('#hampusse-hud.editing') ||
+      shown(el('popup-login'))
+    )
+      return null;
+    const bind = el('kRespawn');
+    const label = bind?.getAttribute('aria-label') || bind?.title || bind?.textContent || '';
+    return (
+      label
+        .trim()
+        .match(/(?:^|:\s*)([A-Z])$/i)?.[1]
+        ?.toUpperCase() || null
+    );
+  }
   if (action === 'info')
     return {
       id: Number.isSafeInteger(id) && id > 0 ? id : 0,
@@ -34,6 +65,9 @@ export function nativeAction(action, data, frame) {
         (document.activeElement?.matches('input,textarea,select') ||
           document.activeElement?.isContentEditable),
       nameFocus: document.activeElement === el('name-box'),
+      draft: !!el('chat-input')?.value,
+      name: el('name-box')?.value.trim().slice(0, 60) || '',
+      inParty: shown(el('party-canvas')),
       region: rowName(selected) === server ? region(selected) : '',
       pending,
       members: [...document.querySelectorAll('#party-panel [data-player-id]')]
@@ -62,6 +96,7 @@ export function nativeAction(action, data, frame) {
       else if (shown(el('btn-servers'))) el('btn-servers').click();
     }
     if (!shown(row) || row.getAttribute('aria-disabled') === 'true') return false;
+    row.scrollIntoView({ block: 'nearest' });
     row.click();
     return true;
   }
@@ -106,79 +141,54 @@ export function nativeAction(action, data, frame) {
     join.click();
     return true;
   }
-  if (!data.other || id === data.other) return false;
+  if (
+    !Number.isInteger(data.other) ||
+    data.other <= 0 ||
+    data.other >= 65536 ||
+    id === data.other ||
+    id <= 0
+  )
+    return false;
   if (action === 'invite') {
-    const context = el('context-menu');
-    if (menu || pending) return false;
-    const sendInvite = () => {
-      const invite = el('menu-invite') || context?.querySelector('[data-action="invite"]');
-      const name = el('context-name');
-      const ids = [
-        context?.getAttribute('selected'),
-        context?.dataset.playerId,
-        invite?.dataset.playerId,
-        invite?.dataset.inviteId,
-        name?.dataset.playerId,
-        name?.textContent?.match(/\bID\s*[:#]?\s*(\d+)\b/i)?.[1],
-      ]
-        .filter(Boolean)
-        .map(Number);
-      if (!ids.length || !ids.every((n) => n === data.other) || !shown(invite)) return false;
-      invite.click();
-      return true;
+    const chat = el('chat-input');
+    if (
+      !shown(chat) ||
+      menu ||
+      pending ||
+      chat.value ||
+      chat.readOnly ||
+      document.activeElement === chat ||
+      document.activeElement?.matches('input,textarea,select,[contenteditable=true]') ||
+      !(frame?.ownershipVerified || frame?.selfVerified) ||
+      frame.selfOwnerId !== id ||
+      Date.now() - frame.observedAt > 200 ||
+      frame.server !== server
+    )
+      return false;
+    // The party shortcut is a chat channel. Only /invite takes a player ID.
+    const command = '/invite ' + data.other;
+    const previous = document.activeElement;
+    chat.focus({ preventScroll: true });
+    if (document.activeElement !== chat || chat.value) return false;
+    chat.value = command;
+    chat.dispatchEvent(new Event('input', { bubbles: true }));
+    if (chat.value !== command) return false;
+    const enter = {
+      key: 'Enter',
+      code: 'Enter',
+      keyCode: 13,
+      which: 13,
+      bubbles: true,
+      cancelable: true,
     };
-    if (shown(context)) return sendInvite();
-    const direct = [...document.querySelectorAll('button[data-invite-id]')].find(
-      (e) => shown(e) && Number(e.dataset.inviteId) === data.other,
-    );
-    if (direct) {
-      direct.click();
-      return true;
-    }
-    if (!context) return false;
-    const row = [
-      ...document.querySelectorAll(
-        '[data-player-id], .chat-name[data-id], .chat-name[playerid], .chat-name[pid], .chat-name[data-playerid], .player-name[data-id]',
-      ),
-    ].find(
-      (e) =>
-        shown(e) &&
-        !e.closest('.popup-panel') &&
-        Number(
-          e.dataset.playerId ||
-            e.dataset.playerid ||
-            e.dataset.id ||
-            e.getAttribute('playerid') ||
-            e.getAttribute('pid'),
-        ) === data.other,
-    );
-    let target = row,
-      point = {};
-    if (!row) {
-      // No chat line yet. Only use a visible piece belonging to the other view.
-      const canvas = el('canvas');
-
-      if (
-        !shown(canvas) ||
-        !frame?.ownershipVerified ||
-        frame.selfOwnerId !== id ||
-        Date.now() - frame.observedAt > 200 ||
-        !frame.matrix
-      )
-        return false;
-      const [a, b, c, d, x, y] = frame.matrix;
-      const piece = frame.cells.find((cell) => {
-        if (!cell.isPlayer || cell.ownerId !== data.other) return false;
-        point = { clientX: a * cell.x + c * cell.y + x, clientY: b * cell.x + d * cell.y + y };
-        return document.elementFromPoint(point.clientX, point.clientY) === canvas;
-      });
-      if (!piece) return false;
-      target = canvas;
-    }
-    target.dispatchEvent(
-      new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, ...point }),
-    );
-    return sendInvite();
+    chat.dispatchEvent(new KeyboardEvent('keydown', enter));
+    if (chat.value === command) chat.dispatchEvent(new KeyboardEvent('keyup', enter));
+    const sent = chat.value === '';
+    if (chat.value === command) chat.value = '';
+    if (document.activeElement === chat) chat.blur();
+    if (previous !== document.body && previous?.isConnected)
+      previous.focus({ preventScroll: true });
+    return sent;
   }
   if (action === 'accept') {
     if (!pending || !data.sent) return false;
@@ -208,7 +218,23 @@ export function nativeAction(action, data, frame) {
       if (!ids.length && !data.sent) return false;
       ids.push(Number(matches[0][1]));
     }
-    if (!ids.length || !ids.every((n) => n === data.other)) return false;
+    if (ids.length) {
+      if (!ids.every((n) => n === data.other)) return false;
+    } else {
+      // Current Beta2 only names the inviter. Require a fresh targeted request
+      // and the leader's own party panel before accepting this exact popup.
+      if (
+        !data.leader ||
+        !data.sentAt ||
+        Date.now() - data.sentAt > 3000 ||
+        Date.now() < data.sentAt ||
+        shown(el('party-canvas')) ||
+        text === popup ||
+        text.textContent.trim().replace(/\s+/g, ' ') !==
+          data.leader.replace(/\s+/g, ' ') + ' has invited you to a party.'
+      )
+        return false;
+    }
     accept.click();
     return true;
   }
@@ -224,7 +250,15 @@ function sameLobby(host, mate, a, b) {
   const f = host.tracker.radarSnapshot,
     g = mate.tracker.radarSnapshot;
   const fresh = (frame, player) =>
-    frame?.ownershipVerified &&
+    (frame?.ownershipVerified ||
+      (frame?.selfVerified &&
+        frame.ownershipSource === 'wasm-correlated-v1' &&
+        frame.alive &&
+        !frame.menu &&
+        frame.count > 0 &&
+        frame.count === frame.cells?.filter((c) => c.isSelf && c.ownerId === player.id).length &&
+        Date.now() - frame.networkAt <= 210 &&
+        frame.networkAt <= Date.now() + 25)) &&
     frame.selfOwnerId === player.id &&
     frame.server === player.server &&
     frame.lobby &&
@@ -310,15 +344,49 @@ export async function setupMate(host, mate) {
     if (b.live || (scout && setup.plays > 0)) setup.spawned = true;
     if (scout) return status('Spectating');
     if (!a.id || !b.id || a.id === b.id) return status('Waiting for IDs');
-    if (!sameLobby(host, mate, a, b)) return status('Waiting for lobby');
+    const existing = setup.party;
+    const linked =
+      existing?.accepted &&
+      existing.hostId === a.id &&
+      existing.mateId === b.id &&
+      existing.lobby === host.tracker.radarSnapshot?.lobby &&
+      existing.lobby === mate.tracker.radarSnapshot?.lobby;
+    if (
+      linked &&
+      !existing.ended &&
+      (!b.party || b.party === a.party) &&
+      a.inParty &&
+      b.inParty &&
+      !b.pending &&
+      !a.pending
+    ) {
+      existing.confirmed = true;
+      return status('In party');
+    }
+    if (!sameLobby(host, mate, a, b)) {
+      const first = host.tracker.radarSnapshot,
+        second = mate.tracker.radarSnapshot;
+      if (
+        first?.lobby &&
+        first.lobby === second?.lobby &&
+        first.ownershipSource &&
+        second.ownershipSource
+      ) {
+        const missing = [first, second].flatMap((f, i) =>
+          f.selfVerified || f.ownershipVerified ? [] : ['P' + (i + 1)],
+        );
+        if (missing.length) return status('Verifying ' + missing.join(' + '));
+        return status('Waiting for fresh positions');
+      }
+      return status('Waiting for lobby');
+    }
     const key = JSON.stringify([a.id, b.id, host.tracker.radarSnapshot.lobby]);
     if (setup.key !== key) {
       setup.key = key;
       setup.party = { attempts: 0, next: 0 };
     }
     const party = setup.party;
-    if (b.party && b.party !== a.party && !(party.reverse && now < party.next && !a.party))
-      return status('Check party');
+    if (b.party && b.party !== a.party) return status('Check party');
     if (
       (a.party && a.party === b.party) ||
       (a.members.includes(b.id) && b.members.includes(a.id))
@@ -326,18 +394,25 @@ export async function setupMate(host, mate) {
       party.confirmed = true;
       return status('In party');
     }
-    if (party.confirmed) return status('Party ended');
+    if (party.confirmed) {
+      party.confirmed = false;
+      party.ended = true;
+    }
+    if (party.ended) return status('Party ended');
+    if (b.inParty) return status('Check party');
     const sent = party.attempts > 0 && now < party.next;
-    const remote = { id: b.id, server: b.server, other: a.id, sent };
+    const remote = {
+      id: b.id,
+      server: b.server,
+      other: a.id,
+      sent,
+      sentAt: party.sentAt,
+      leader: a.inParty && party.name === a.name ? a.name : '',
+    };
     const local = { id: a.id, server: a.server, other: b.id, sent };
     if (b.pending || a.pending) {
-      if (!sent || !current() || a.typing || (party.reverse ? !a.pending : !b.pending))
-        return status('Check invite');
-      if (
-        !party.accepted &&
-        (await act(party.reverse ? host : mate, 'accept', party.reverse ? local : remote))
-      )
-        party.accepted = true;
+      if (!sent || !current() || a.typing || a.pending || !b.pending) return status('Check invite');
+      if (!party.accepted && (await act(mate, 'accept', remote))) party.accepted = true;
       return status(party.accepted ? 'Invite accepted' : 'Check invite');
     }
     if (!current() || a.typing || host.editing || a.menu) return status('Waiting for P1');
@@ -353,19 +428,22 @@ export async function setupMate(host, mate) {
     if (!current() || !sameLobby(host, mate, a, b)) return;
     if (now < (party.lookupAt || 0)) return;
     party.lookupAt = now + 750;
-    let invited = await act(host, 'invite', local);
-    party.reverse = false;
-    if (!invited && !a.party && !b.party && current() && sameLobby(host, mate, a, b)) {
-      invited = await act(mate, 'invite', remote);
-      party.reverse = !!invited;
-    }
+    if (a.draft) return status('Clear P1 chat draft to invite');
+    const invited = await act(host, 'invite', local);
+    if (!current()) return;
     if (invited) {
+      party.sentAt = now;
+      party.name = a.name;
+      party.hostId = a.id;
+      party.mateId = b.id;
+      party.lobby = host.tracker.radarSnapshot.lobby;
       party.attempts++;
       party.accepted = false;
       party.next = now + 12000;
       return status('Invite sent');
     }
-    return status('Move within sight to invite');
+    party.lookupAt = now + 5000;
+    return status('Check P1 chat');
   } finally {
     setup.busy = false;
   }

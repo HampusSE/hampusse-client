@@ -28,12 +28,12 @@
   #main .main-panel-wrapper {
     margin: 0 auto !important;
     display: grid !important;
-    grid-template-columns: minmax(290px, 365px) minmax(330px, 390px) !important;
+    grid-template-columns: minmax(290px, 365px) minmax(334px, 430px) !important;
     justify-content: center !important;
     align-items: stretch !important;
     gap: 14px !important;
     width: 100% !important;
-    max-width: 770px !important;
+    max-width: 812px !important;
   }
   #main .main-left {
     grid-row: 2;
@@ -79,7 +79,8 @@
   }
   #main #main-right {
     grid-column: 2;
-    height: clamp(470px, 64vh, 560px) !important;
+    height: auto !important;
+    min-height: clamp(470px, 64vh, 570px);
     padding: 6px;
     overflow: auto !important;
   }
@@ -115,7 +116,8 @@
     color: #f1f3e8;
   }
   #main .main-top:after {
-    content: 'H A M P U S S E   C L I E N T';
+    content: 'HAMPUSSE CLIENT';
+    letter-spacing: 2.2px;
     font:
       650 10px 'Segoe UI',
       sans-serif;
@@ -144,7 +146,7 @@
     border-color: var(--hse-border) !important;
   }
   #main .main-mid {
-    padding: 18px 16px 6px !important;
+    padding: 20px 20px 6px !important;
   }
   #main #name-box,
   #main .main-input-btns,
@@ -200,12 +202,12 @@
   }
   #main .main-bottom-left,
   #main .main-bottom-right {
-    width: auto !important;
-    height: auto !important;
-    float: none !important;
-    display: flex !important;
-    flex-direction: column;
-    gap: 6px;
+    display: contents !important;
+  }
+  #main .main-content .main-input-btns button.gota-menu-btn {
+    min-height: 44px !important;
+    font-size: 15px !important;
+    border-radius: 11px !important;
   }
   #main .main-content button.bottom-btn,
   #main .main-content button.gota-btn,
@@ -229,11 +231,6 @@
     min-height: 33px !important;
     height: auto !important;
     padding: 6px !important;
-  }
-  #main .main-input-btns button {
-    min-height: 45px !important;
-    font-size: 15px !important;
-    border-radius: 10px !important;
   }
   #main #btn-play,
   #main .server-tab.server-active,
@@ -281,7 +278,7 @@
     height: auto !important;
   }
   #main .server-tab {
-    padding: 6px 10px !important;
+    padding: 7px 4px !important;
     flex: 1;
     text-align: center;
   }
@@ -514,8 +511,8 @@
   }
   #main .options-container--enhanced {
     container: settings / inline-size;
-    height: clamp(340px, calc(64vh - 84px), 470px);
-    padding: 10px;
+    height: clamp(400px, calc(66vh - 72px), 508px);
+    padding: 12px 14px 14px;
     scrollbar-width: thin;
   }
   #main .options-quick-links {
@@ -539,6 +536,117 @@
   #main .options-panel-shell .options-quick-link[aria-current='true'] {
     color: var(--hse-accent);
     background: #303820;
+  }
+  #main .options-panel-shell {
+    column-gap: 16px;
+    row-gap: 16px;
+    font-family: 'Segoe UI', sans-serif;
+    color: var(--hse-fg);
+  }
+  #main .options-panel-body {
+    padding: 0 7px 12px 2px;
+  }
+  #main .options-panel-shell .options-quick-link {
+    min-height: 38px;
+    padding: 9px 12px;
+    border-radius: 10px;
+    color: #bfc6b6;
+  }
+  #main .options-quick-link:hover {
+    background: #ffffff0b;
+  }
+  #main .options-quick-link[aria-current='true']::before {
+    background: var(--hse-accent);
+  }
+  #main .options-card {
+    padding: 14px 16px 12px;
+    background: #1c201a;
+    border: 1px solid #33392e;
+    border-radius: 14px;
+  }
+  #main .options-section-table .settings-row {
+    min-height: 44px;
+  }
+  #main .options-panel-shell :is(select, input[type='number']) {
+    color: var(--hse-fg);
+    background-color: #10120f;
+    border-color: var(--hse-border);
+    border-radius: 8px;
+  }
+  #main .options-panel-shell input[type='checkbox']:checked {
+    background: #859143;
+  }
+  #main .server-tab {
+    font-size: clamp(11px, 1.4vw, 13px) !important;
+  }
+  #main .main-bottom {
+    gap: 8px;
+  }
+  #main .main-panel-wrapper {
+    gap: 16px !important;
+  }
+  #main .main-bottom-links {
+    padding-inline: 10px;
+    box-sizing: border-box;
+  }
+  :scope:has(#hse-dock:not([hidden])) #main.main {
+    padding-top: max(90px, calc((100vh - 650px) / 2)) !important;
+  }
+  :scope:has(#hse-dock:not([hidden]))
+    .gota-toast-container:not(.pos-bottom-right, .pos-bottom-left, .pos-top-right) {
+    top: 86px !important;
+  }
+  .gota-toast.gota-toast--info {
+    border-left-color: var(--hse-accent);
+    background: #191d17f5;
+    border-radius: 12px;
+  }
+  #party-panel,
+  #extra-panel {
+    box-sizing: border-box;
+    background: linear-gradient(145deg, #20221ef5, #11130ff5) !important;
+    border: 1px solid #474b37 !important;
+    box-shadow: 0 6px 20px #0003 !important;
+    border-radius: 15px !important;
+    text-shadow: none !important;
+    color: var(--hse-fg) !important;
+    padding: 9px 12px !important;
+    font:
+      600 15px/1.45 'Segoe UI',
+      sans-serif !important;
+    font-variant-numeric: tabular-nums !important;
+  }
+  #party-header {
+    font:
+      750 12px/1.4 'Segoe UI',
+      sans-serif !important;
+    text-transform: uppercase;
+    letter-spacing: 1.6px;
+    color: #c0c6a9;
+    text-align: left !important;
+    margin: 1px 0 3px 4px !important;
+  }
+
+  #extra-panel {
+    width: max-content !important;
+    min-width: 170px;
+  }
+  #extra-panel p {
+    margin: 0 !important;
+    color: #c0c6a9;
+  }
+  #extra-panel #extra-reset-timer {
+    color: var(--hse-accent);
+    font-weight: 700;
+  }
+  #popup-party {
+    padding: 14px 16px 18px !important;
+  }
+  #popup-party-text {
+    font:
+      500 15px/1.5 'Segoe UI',
+      sans-serif !important;
+    margin: 12px auto 20px !important;
   }
   @container settings (max-width: 610px) {
     #main .options-panel-shell {
@@ -598,4 +706,17 @@ html.hse-hud
     #minimap-panel:has(#minimap-canvas)
   ) {
   visibility: hidden !important;
+}
+
+html.hse-hud :is(#party-panel, #extra-panel) {
+  translate: var(--hse-inset, 0px) var(--hse-offset, 0px);
+}
+
+@media (max-width: 740px) {
+  html.hse-theme #extra-panel {
+    width: 170px !important;
+  }
+  html.hse-hud #hse-dock {
+    z-index: 2147483646 !important;
+  }
 }

@@ -16,7 +16,7 @@ function live(client, now) {
     f.menu !== false ||
     state.stale ||
     !state.alive ||
-    !state.ownershipVerified ||
+    !(state.ownershipVerified || state.selfVerified) ||
     f.observedAt !== state.observedAt ||
     now - f.observedAt > 175 ||
     now - f.networkAt > 210
@@ -40,9 +40,37 @@ function pairing(a, b, now = Date.now()) {
   )
     return null;
   const ally = peer.state.selfOwnerId;
-  const support = !b.auto || (a.auto && a.index > b.index);
+  const joined = (session, leader, member) =>
+    session?.confirmed &&
+    session.accepted &&
+    session.lobby === local.f.lobby &&
+    session.hostId === leader &&
+    session.mateId === member;
+  const privateParty = !!(
+    local.f.inParty &&
+    peer.f.inParty &&
+    (joined(a.setup?.party, ally, local.state.selfOwnerId) ||
+      joined(b.setup?.party, local.state.selfOwnerId, ally))
+  );
+
+  // One intact receiver can consolidate several split pieces, even when P1
+  // has more total mass. Both perspectives must elect the same receiver.
+  const canFeed = (donor, receiver) =>
+    donor.own.length > 1 &&
+    donor.own.length <= 8 &&
+    receiver.own.length === 1 &&
+    receiver.lead.radius >= donor.lead.radius * 1.03;
+  const consolidate = (a.auto && canFeed(local, peer)) || (b.auto && canFeed(peer, local));
+  const ratio = local.own.length === 1 && peer.own.length === 1 ? 1.01 : 1.35;
+  const strongerPeer = peer.lead.radius > local.lead.radius * ratio;
+  const strongerLocal = local.lead.radius > peer.lead.radius * ratio;
+  const support = consolidate
+    ? local.own.length > 1
+    : !b.auto || (a.auto && (strongerPeer || (!strongerLocal && a.index > b.index)));
   return {
     ally,
+    consolidate,
+    movementOnly: !local.state.ownershipVerified || !peer.state.ownershipVerified,
     partner: {
       cells: peer.state.cells,
       count: peer.f.count,
@@ -50,13 +78,18 @@ function pairing(a, b, now = Date.now()) {
       ping: peer.f.ping,
       obstacles: peer.f.obstacles,
       disrupted: peer.f.disrupted,
+      incoming:
+        b.driver?.pilot?.pending?.received > 0 &&
+        b.driver.pilot.pending.owner === local.state.selfOwnerId &&
+        now - b.driver.pilot.pending.at < 620,
       recovering:
         b.driver?.pilot?.passUntil > now ||
         b.driver?.pilot?.recoverUntil > now ||
         !!b.driver?.pilot?.pending,
       busy: !!peer.f.editing || b.editing || b.driver?.checking || b.driver?.down,
     },
-    partyConfirmed: !!local.f.partyHash && local.f.partyHash === peer.f.partyHash,
+    privateParty,
+    partyConfirmed: privateParty || (!!local.f.partyHash && local.f.partyHash === peer.f.partyHash),
     lead: peer.lead,
     pieces: peer.own,
     support,
@@ -91,7 +124,26 @@ function formation(team, goal, others) {
     const len = Math.hypot(x, y) || 1;
     return { x: x / len, y: y / len };
   };
+  if (
+    team.consolidate &&
+    team.partyConfirmed &&
+    !team.partner?.busy &&
+    !team.partner?.recovering &&
+    d > gap * 1.36
+  ) {
+    return {
+      reason: team.support ? 'Setting up pass' : 'Meeting donor',
+      direction: toward(x + (q.vx || 0) * 0.15, y + (q.vy || 0) * 0.15),
+    };
+  }
   if (d < gap * 1.35) return { reason: 'Spacing', direction: toward(-x || (!y ? 1 : 0), -y) };
+  if (!team.partyConfirmed && team.otherAuto && d > gap * 2.35) {
+    const lead = Math.min(0.35, (d / (Math.hypot(q.vx || 0, q.vy || 0) + 1)) * 0.25);
+    return {
+      reason: team.support ? 'Rejoining' : 'Meeting teammate',
+      direction: toward(x + (q.vx || 0) * lead, y + (q.vy || 0) * lead),
+    };
+  }
   if (!team.support) return goal;
   if (d > gap * 3.4)
     return {
@@ -158,6 +210,7 @@ function squad(client, clients, now = Date.now()) {
   if (team) {
     for (const m of mates.slice(1)) {
       team.partner = null;
+      team.movementOnly ||= m.movementOnly;
       team.pieces.push(...m.pieces);
       team.partyConfirmed = team.partyConfirmed && m.partyConfirmed;
       for (const id of m.reserved) team.reserved.add(id);

@@ -98,6 +98,13 @@ function readNumber(id) {
 }
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
   if (sender.id !== chrome.runtime.id) return;
+  if (message.type === 'workArea')
+    reply({
+      left: screen.availLeft,
+      top: screen.availTop,
+      width: screen.availWidth,
+      height: screen.availHeight,
+    });
   if (message.type === 'stats') {
     reply(
       mounted

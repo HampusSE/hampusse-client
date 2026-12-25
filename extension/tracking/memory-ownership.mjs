@@ -86,6 +86,7 @@ function createMemoryOwnership(memory, anchors, socket) {
       consistent = 0;
       return {
         cells,
+        issue: !fresh ? 'Feed paused' : base === null ? 'Matching feed' : 'Missing HUD ID',
         ownershipVerified: false,
         selfOwnerId: null,
         alive: false,
@@ -140,6 +141,7 @@ function createMemoryOwnership(memory, anchors, socket) {
         patches: Array.from(clusters.values())
           .filter((c) => c.count >= 3)
           .map((c) => ({ x: c.x / c.count, y: c.y / c.count, count: c.count })),
+        ownCount,
         ownershipVerified: consistent >= 3,
         selfOwnerId: selfId,
         alive: hud.cells > 0,
@@ -166,18 +168,79 @@ function createMemoryOwnership(memory, anchors, socket) {
       if (!ownerId) complete = false;
       return { ...cell, serverId: match.id, ownerId, isSelf: ownerId === selfId };
     });
+    // An ambiguous opponent should not erase a verified local identity.
+    const own = result.filter((c) => c.isSelf);
+    const selfVerified =
+      metadata.ownershipVerified &&
+      metadata.selfOwnerId === selfId &&
+      hud.cells > 0 &&
+      own.length === hud.cells &&
+      new Set(own.map((c) => c.serverId)).size === own.length;
     return {
       ...metadata,
       networkAt,
-      ownershipVerified:
-        metadata.ownershipVerified &&
-        complete &&
-        result.filter((c) => c.isSelf).length === hud.cells,
+      selfVerified,
+      issue: selfVerified
+        ? ''
+        : metadata.ownCount !== hud.cells
+          ? 'Count ' + metadata.ownCount + '/' + hud.cells
+          : 'Matching pieces ' + own.length + '/' + hud.cells,
+      ownershipVerified: selfVerified && complete,
       cells: result,
       ownershipSource: 'wasm-correlated-v1',
     };
   }
+  // A covered window can stop updating Pixi. Read the game's last network targets
+  // only after the table and this player have both been verified while visible.
+  function background(hud, now = Date.now()) {
+    if (
+      base === null ||
+      !metadata.ownershipVerified ||
+      metadata.selfOwnerId !== hud.id ||
+      !hud.cells ||
+      !networkAt ||
+      now - networkAt > 210 ||
+      networkAt > now + 25
+    )
+      return null;
+    const pos = new Float32Array(memory.buffer),
+      words = new Uint32Array(memory.buffer);
+    const cells = [],
+      obstacles = [];
+    let mine = 0;
+    for (let id = 1; id < slots; id++) {
+      const i = base + id * stride,
+        w = words[i + 6];
+      if (!(w & 256)) continue;
+      const x = pos[i + 3],
+        y = pos[i + 4],
+        radius = pos[i + 5];
+      if ((w & 255) !== 2) {
+        if (pos[i + 2] >= 50) obstacles.push({ id, x: pos[i], y: pos[i + 1], radius: pos[i + 2] });
+        continue;
+      }
+      const ownerId = w >>> 16;
+      if (!ownerId || !Number.isFinite(x + y + radius) || !(radius > 0) || cells.length >= 2048)
+        return null;
+      const isSelf = ownerId === hud.id;
+      if (isSelf) mine++;
+      cells.push({ id: 'net-' + id, serverId: id, x, y, radius, ownerId, isSelf, isPlayer: true });
+    }
+    if (mine !== hud.cells) return null;
+    return {
+      cells,
+      obstacles,
+      selfOwnerId: hud.id,
+      alive: true,
+      networkAt,
+      selfVerified: true,
+      ownershipVerified: false,
+      ownershipSource: 'wasm-correlated-v1',
+      background: true,
+    };
+  }
   return {
+    background,
     enrich,
     observePacket,
     status: () => ({ calibrated: base !== null, anchors: uniqueCandidates.length, networkAt }),

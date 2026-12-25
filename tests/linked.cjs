@@ -155,6 +155,7 @@ async function run() {
     // Simulate the renderer pausing animation frames while packets keep arriving.
     await mate.evaluate(() => {
       Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+      window.nativeFrame = window.requestAnimationFrame;
       window.requestAnimationFrame = () => 0;
       window.baseline = window.moves;
     });
@@ -169,18 +170,41 @@ async function run() {
     console.log(
       'Unfocused player kept moving with painting suspended, paused on stale packets and resumed.',
     );
+    await mate.evaluate(() => {
+      delete document.hidden;
+      window.requestAnimationFrame = window.nativeFrame;
+    });
     await p.evaluate(() => window.preparePass());
     await mate.evaluate(() => window.preparePass());
     await mate.waitForFunction(() => window.presses.length > 0, null, { polling: 50 });
     assert.deepEqual(await mate.evaluate(() => presses), [[510, 263]]);
     assert.deepEqual(await p.evaluate(() => presses), []);
-    console.log('Background support split towards the verified manual player.');
+    console.log(
+      'Unfocused support split towards the verified manual player after visibility returned.',
+    );
 
+    await delay(120);
+    await auto(mate, true);
+    assert.notEqual(await mate.evaluate(() => document.activeElement?.id), 'hse-dock');
     await p.keyboard.press('F8');
     await delay(350);
     const stopped = await mate.evaluate(() => window.moves);
     await delay(450);
     assert.equal(await mate.evaluate(() => window.moves), stopped);
+    await Promise.all([p, mate].map((page) => page.evaluate(() => window.prepareFour())));
+    await auto(mate, false);
+    await button(mate, 'toggle').click();
+    await auto(mate, true);
+    await button(p, 'toggle').click();
+    await auto(p, true);
+    await p.waitForFunction(() => window.presses.length > 0, null, { polling: 50 });
+    await bar.locator('output').filter({ hasText: 'P1 passed mass' }).waitFor();
+    assert.deepEqual(await p.evaluate(() => presses[0]), [800, 263]);
+    assert.deepEqual(await mate.evaluate(() => presses), []);
+    console.log('Four-piece P1 transfer confirmed by matching P2 gain, without a return split.');
+    await p.keyboard.press('F8');
+    await auto(mate, false);
+    await auto(p, false);
     await mate.evaluate(() => (document.querySelector('#pServer span').textContent = 'Another'));
     await map.filter({ hasText: '2 views' }).waitFor({ state: 'hidden' });
     console.log(

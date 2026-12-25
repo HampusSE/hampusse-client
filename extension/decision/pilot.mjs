@@ -36,7 +36,7 @@ function usable(state, f, now) {
     return false;
   if (
     !state.alive ||
-    !state.ownershipVerified ||
+    !(state.ownershipVerified || state.selfVerified) ||
     f.menu !== false ||
     !f.lobby ||
     !Number.isInteger(f.count) ||
@@ -84,12 +84,19 @@ function hazards(own, others, objects, caution) {
       if (o.isPlayer && o.radius <= p.radius * 1.04) continue;
       const x = o.x - p.x,
         y = o.y - p.y;
-      const extra = o.isPlayer && o.radius > 1.55 * p.radius ? o.radius * 1.6 : 0;
-      const buffer = (o.radius + p.radius + extra) * caution;
+      // A large cell moving away is a different risk from one launching at us.
+      const distance = Math.hypot(x, y) || 1;
+      const closing = -((o.vx || 0) * x + (o.vy || 0) * y) / distance;
+      const splitThreat = o.isPlayer && o.radius > 1.55 * p.radius;
+      const extra = splitThreat
+        ? o.radius * (closing > p.radius * 0.6 ? 1.55 : closing < -p.radius * 0.5 ? 0.32 : 0.85)
+        : 0;
+      const buffer = (o.radius + p.radius * (o.isPlayer ? 0.5 : 1) + extra) * caution;
       const vx = (o.vx || 0) * 0.32,
         vy = (o.vy || 0) * 0.32;
       const gap = Math.min(Math.hypot(x, y), Math.hypot(x + vx, y + vy)) - buffer;
-      if (gap < 3 * p.radius + o.radius) nearby.push({ x, y, vx, vy, buffer, r: p.radius, gap });
+      if (gap < 3 * p.radius + o.radius)
+        nearby.push({ x, y, vx, vy, buffer, r: p.radius, gap, player: !!o.isPlayer });
     }
   }
   return nearby;
@@ -98,7 +105,9 @@ function hazards(own, others, objects, caution) {
 function route(own, nearby, bounds, wanted, previous) {
   let best = -Infinity,
     choice = wanted;
-  const danger = nearby.some((o) => o.gap < o.r * 0.9);
+  // A stationary obstacle affects the route, but only an imminent collision
+  // should take priority over a safe counter in the opposite direction.
+  const danger = nearby.some((o) => o.gap < o.r * (o.player ? 0.9 : 0.18));
   const wall = !!bounds && own.some((p) => edges(p, bounds) < p.radius * 1.6);
   // A clear path needs no angular sampling.
   if (!nearby.length && (!bounds || own.every((p) => edges(p, bounds) > p.radius * 3.5)))
@@ -108,6 +117,7 @@ function route(own, nearby, bounds, wanted, previous) {
       dir = { x: Math.cos(angle), y: Math.sin(angle) };
     let score = dot(dir, wanted) + (previous ? dot(dir, previous) * 0.18 : 0);
     let worst = 0;
+    let totalRisk = 0;
     for (const o of nearby) {
       const vx = o.vx - dir.x * o.r * 1.8,
         vy = o.vy - dir.y * o.r * 1.8;
@@ -116,9 +126,9 @@ function route(own, nearby, bounds, wanted, previous) {
       const end = (Math.hypot(o.x + vx, o.y + vy) - o.buffer) / o.r;
       const risk = Math.max(0, 0.5 - clearance) * 2 + Math.max(0, 1.8 - end) * 2;
       worst = Math.max(worst, risk);
-      score -= risk * 0.1;
+      totalRisk += risk;
     }
-    score -= worst;
+    score -= worst + Math.min(3, totalRisk * 0.08);
     if (bounds)
       for (const p of own) {
         const edge = edges(
@@ -218,6 +228,7 @@ class Pilot {
     this.misses = 0;
     this.passCount = 0;
     this.passUntil = 0;
+    this.lastPassAt = 0;
     this.chase = null;
   }
   suspend() {
@@ -267,8 +278,13 @@ class Pilot {
         const gained =
           team?.ally === p.owner &&
           team.partyConfirmed &&
+          state.ownershipVerified &&
+          !team.movementOnly &&
+          team.lead.serverId === p.receiverId &&
+          now - p.at < 2200 &&
           team.lead.radius ** 2 >= p.received + p.mass * 0.3;
         const sent = mass(own) <= p.mass * 0.68;
+        if (gained && sent) this.lastPassAt = now;
         if (!gained || !sent || this.passCount >= 3) {
           this.passUntil = now + 12000;
           this.passCount = 0;
@@ -280,8 +296,44 @@ class Pilot {
       this.pending = null;
     }
     for (const [id, until] of this.blocked) if (now >= until) this.blocked.delete(id);
+    // Unknown opponents can still be obstacles, but never attack targets.
+    if (!state.ownershipVerified || team?.movementOnly) {
+      this.gate.reset();
+      this.target = null;
+      this.chase = null;
+      const goal = formation(
+        team,
+        objective(own, [], f, r, null, now, now < this.recoverUntil, this.blocked),
+        [],
+      );
+      const path = route(
+        own,
+        hazards(own, other, f.obstacles, r.caution),
+        f.bounds,
+        goal.direction,
+        this.previous,
+      );
+      this.previous = path.direction;
+      return {
+        action: 'move',
+        urgent: path.danger || path.wall,
+        reason: path.danger ? 'Escaping' : path.wall ? 'Avoiding edge' : goal.reason,
+        aim: projectedAim(path.direction, f),
+      };
+    }
     const bursts = this.reads.update(other, f.networkAt);
     const nearby = hazards(own, other, f.obstacles, r.caution);
+    if (
+      team?.partyConfirmed &&
+      team.partner?.incoming &&
+      own.length === 1 &&
+      !f.allyUncertain &&
+      !nearby.some((o) => o.gap < o.r) &&
+      (!f.bounds || edges(own[0], f.bounds) > own[0].radius * 1.6)
+    ) {
+      this.gate.reset();
+      return { action: 'move', reason: 'Receiving mass', aim: projectedAim({ x: 0, y: 0 }, f) };
+    }
     const openings = intercept(own, other, bursts, this.blocked, team);
     // Don't follow a faster player around the map while losing ground.
     const pursued = other.find((c) => c.serverId === this.target);
@@ -336,7 +388,9 @@ class Pilot {
       targetId: path.danger ? null : goal.targetId,
     };
     if (
-      ['Spacing', 'Rejoining', 'Regrouping'].includes(goal.reason) ||
+      ['Spacing', 'Rejoining', 'Regrouping', 'Meeting donor', 'Setting up pass'].includes(
+        goal.reason,
+      ) ||
       path.danger ||
       path.wall ||
       !r.attack ||

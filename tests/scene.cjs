@@ -1,10 +1,10 @@
 const fixture = `<!DOCTYPE html>
 <style>body{margin:0;background:#10130f;color:#e2ee78}.top-left{visibility:hidden}#main,#popup-party,#context-menu{position:relative;z-index:5}canvas#canvas{position:absolute;top:0;left:0} .playing{display:none}</style>
 <div id="main" class="playing"><input id="name-box"><button id="btn-play">Play</button><button id="btn-spec">Spectate</button>
-<table><tbody id="servers-body-eu"><tr id="s_Beta2" class="server-selected"><td>Beta2, Rush Split (128x)</td></tr></tbody></table>
+<table><tbody id="servers-body-eu"><tr id="s_Beta2"><td>Beta2, Rush Split (128x)</td></tr></tbody></table>
 </div>
-<div class="chat-name" data-player-id="501">Mate</div>
-<div id="context-menu" hidden><button id="menu-invite">Invite</button></div>
+<input id="chat-input"><button id="kRespawn" aria-label="Respawn keybind: T">T</button>
+
 <div id="popup-party" hidden><span id="popup-party-text">Invite</span><button id="btn-accept">Accept</button></div>
 <div id="party-panel"></div>
 <input id="party-code-input" hidden>
@@ -29,13 +29,15 @@ if(player===501){
  ui('pServer').querySelector('span').textContent='';
  ui('pId').querySelector('span').textContent='501';
 }
-ui('s_Beta2').onclick=()=>{window.joins++;ui('pServer').querySelector('span').textContent='Beta2'};
-ui('btn-play').onclick=()=>{ui('main').className='playing';ui('pCells').querySelector('span').textContent='1/384'};
-ui('btn-spec').onclick=()=>{ui('main').className='playing';window.scouting=true};
-document.querySelector('.chat-name').oncontextmenu=e=>{
- e.preventDefault();setTimeout(()=>{ui('context-menu').hidden=false;ui('context-menu').dataset.playerId='501'},90);
+ui('s_Beta2').onclick=()=>{window.joins++;ui('s_Beta2').className='server-selected'};
+ui('btn-play').onclick=()=>{ui('main').className='playing';ui('pServer').querySelector('span').textContent='Beta2';ui('pCells').querySelector('span').textContent='1/384'};
+ui('btn-spec').onclick=()=>{ui('main').className='playing';ui('pServer').querySelector('span').textContent='Beta2';window.scouting=true};
+ui('chat-input').onkeydown=event=>{
+ if(event.key!=='Enter'||player!==500||event.target.value!=='/invite 501')return;
+ event.target.value='';
+ window.invited++;
+ setTimeout(()=>channel.postMessage('invite'),90);
 };
-ui('menu-invite').onclick=()=>{window.invited++;ui('context-menu').hidden=true;channel.postMessage('invite')};
 channel.onmessage=({data})=>{
  if(data==='confirmed')confirmParty();
  if(data==='invite'&&player===501){
@@ -69,10 +71,17 @@ mF.setupGame=function(){
   const players=[own,prey];
   window.presses=[];
   let aim=null, step=0;window.moves=0;window.manualMoves=0;
-  addEventListener("mousemove",e=>{window.moves++;if(e.clientY===443)window.manualMoves++;aim=[e.clientX,e.clientY]});
+  addEventListener("mousemove",e=>{window.moves++;if(e.clientY===443 && e.clientX<=60)window.manualMoves++;aim=[e.clientX,e.clientY]});
   addEventListener("keydown",e=>{
     if(e.code!=="Space")return;
     presses.push(aim);
+    if(window.four){
+      if(player===500){
+        finishPass();
+        channel.postMessage('mass');
+      }
+      return;
+    }
     own.r=71;
     players[1]={id:11,owner:500,x:140,y:13,r:79};
     w[16+7*8+6]=0;
@@ -84,9 +93,23 @@ mF.setupGame=function(){
     ui('pCells').querySelector('span').textContent='1/384';
     window.presses=[];
   };
+  window.prepareFour=()=>{
+    window.four=true;
+    for(const c of players)w[16+c.id*8+6]=0;
+    players.splice(0,players.length,{id:31,owner:501,x:300,y:13,r:107});
+    for(const [id,x,y] of [[3,70,43],[4,70,-17],[5,30,73],[6,30,-47]]){
+      players.push({id,x,y,owner:500,r:100});
+    }
+    ui('pCells').querySelector('span').textContent=player===500?'4/384':'1/384';
+    window.presses=[];
+  };
+  function finishPass(){
+    for(const c of players)c.r=c.owner===500?71:177;
+  }
+  channel.addEventListener('message',e=>{if(window.four&&e.data==='mass')finishPass()});
   const update=()=>{if(window.freeze)return;
     prey.x=163+Math.round(Math.sin(step++/8)*9);
-    const data=new ArrayBuffer(17), v=new DataView(data);
+    const data=new ArrayBuffer(1+8*players.length), v=new DataView(data);
     v.setUint8(0,2);
     layer.children=players.map(({id,x,y,r,owner},i)=>{
       const pos=16+8*id;

@@ -19,11 +19,13 @@ Build and install the [unsigned companion](docs/build.md). Click **Connect** in 
 - **Scout** spectates your server. Linked views of the same lobby share radar sightings. Move on both axes to calibrate the map.
 - **HUD only** on P1 detaches tracking for everyone. Closing the dashboard ends the session.
 
-Windows share your browser login. Pairing needs distinct in-game IDs. Move within sight for invitations if the game has no player row. Use **Join P1** to retry from a secondary player. Check ambiguous invites yourself.
+Windows share your browser login. Pairing needs distinct in-game IDs. P1 sends `/invite <player ID>` through an empty game chat. The players can be in different sectors. Use **Join P1** to retry from a secondary player. Check ambiguous invites yourself.
 
-Auto can keep playing in an unfocused window while the game sends fresh data. Suspended games pause. In supported modes a confirmed pair can pass mass by splitting toward the receiver. The client checks the gain before another pass and keeps a piece in play.
+Use **Tile** to keep both games rendering. A hidden player can steer on fresh positions, but splits need a verified view. A stale feed pauses Auto.
 
-Use only where permitted. The tests simulate the Gota.io 3.9.2 renderer. Live compatibility is unverified.
+In Beta2, Auto can pass mass from up to eight pieces to one teammate. Both views must agree on every piece and the lane must be clear. Auto checks for a loss on one side and a gain on the other before splitting again. A donor keeps a piece in play.
+
+Use only where permitted. The tests simulate the Gota.io 3.9.2 renderer. I also tested joining a private party and sharing radar in Beta2 on Brave. Game updates can break tracking.
 
 [Build and test](docs/build.md) · [Privacy](extension/privacy.html) · [MIT](LICENSE)
 

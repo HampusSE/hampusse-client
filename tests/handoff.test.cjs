@@ -82,6 +82,7 @@ test('a confirmed transfer allows a follow-up after recovery', () => {
   self.radius = 71;
   mate.radius = 127;
   for (let i = 0; i < 26; i++) assert.notEqual(step().action, 'split');
+  assert(pilot.lastPassAt > 0);
   assert(Array.from({ length: 6 }, () => step()).some((r) => r.pass && r.action === 'split'));
 });
 test('the receiving player holds position and does not split back', () => {
@@ -111,39 +112,148 @@ test('an uncertain pair, hazard, small receiver or disabled mode vetoes passes',
     for (let i = 0; i < 6; i++) assert.notEqual(g.step().action, 'split');
   }
 });
-test('pass reaches the split key only if the second read still shows the same party', async () => {
-  for (const changed of [false, true]) {
-    const { team, state, f } = game();
-    const keys = [];
-    const tracker = {
-      store: { read: () => state },
-      radarSnapshot: f,
-      allies: [28],
-      team,
-      sameLobby: () => true,
-    };
-    const driver = new Driver(
-      {
-        async move() {
-          return true;
-        },
-        async read() {
-          return { ...f, party: changed ? 'new' : 'a' };
-        },
-        async space(down) {
-          keys.push(down);
-        },
-      },
-      tracker,
-      () => true,
-      () => {},
-      (owner, frame, result) => owner === 28 && result.pass,
-    );
-    for (let i = 0; i < 4; i++) {
-      state.observedAt = f.observedAt = f.networkAt = Date.now() - 120 + i * 30;
-      await driver.tick();
-    }
-    driver.pause(true);
-    assert.deepEqual(keys, changed ? [] : [true, false]);
+for (const privateParty of [true, false]) {
+  test(
+    privateParty
+      ? 'four-piece private pass rechecks membership before tapping Space'
+      : 'public pass rechecks the party code before tapping Space',
+    async () => {
+      for (const changed of [false, true]) {
+        const { team, state, f } = privateParty ? fourPieces() : game();
+        if (privateParty) {
+          team.privateParty = true;
+          f.inParty = true;
+          f.party = f.partyHash = team.partner.party = null;
+        }
+        const keys = [];
+        const tracker = {
+          store: { read: () => state },
+          radarSnapshot: f,
+          allies: [28],
+          team,
+          sameLobby: () => true,
+        };
+        const driver = new Driver(
+          {
+            async move() {
+              return true;
+            },
+            async read() {
+              return privateParty
+                ? { ...f, inParty: !changed }
+                : { ...f, party: changed ? 'new' : 'a' };
+            },
+            async space(down) {
+              keys.push(down);
+            },
+          },
+          tracker,
+          () => true,
+          () => {},
+          (owner, frame, result) => owner === 28 && result.pass,
+        );
+        for (let i = 0; i < 4; i++) {
+          state.observedAt = f.observedAt = f.networkAt = Date.now() - 120 + i * 30;
+          await driver.tick();
+        }
+        driver.pause(true);
+        assert.deepEqual(keys, changed ? [] : [true, false]);
+      }
+    },
+  );
+}
+
+test('partial ownership allows rejoining but vetoes passes and attacks', () => {
+  for (const partial of ['local', 'peer']) {
+    const { state, team, step, mate } = game();
+    mate.x = 850;
+    if (partial === 'local') {
+      state.ownershipVerified = false;
+      state.selfVerified = true;
+    } else team.movementOnly = true;
+    step();
+    assert.equal(step().reason, 'Rejoining');
+    mate.x = 210;
+    for (let i = 0; i < 8; i++) assert.equal(step().action, 'move');
   }
+});
+
+function fourPieces() {
+  const g = game();
+  const { self, team, f, state } = g;
+  team.consolidate = true;
+  f.count = 4;
+  self.y = 45;
+  for (const [id, x, y] of [
+    [3, 0, -45],
+    [4, -50, 60],
+    [5, -50, -60],
+  ]) {
+    const piece = { ...self, id, serverId: id, x, y };
+    team.partner.cells.push({ ...piece });
+    state.cells.push(piece);
+  }
+  return g;
+}
+test('four pieces consolidate with one key and count total donor mass', () => {
+  const { step, team, state, mate, f, pilot } = fourPieces();
+  step();
+  step();
+  step();
+  const first = step();
+  assert.equal(first.action, 'split');
+  assert.equal(first.outcome.mass, 40000);
+  pilot.sent(first, f.observedAt);
+  for (const piece of state.cells.filter((c) => c.isSelf)) {
+    piece.radius = 71;
+    piece.x = -20;
+    Object.assign(
+      team.partner.cells.find((c) => c.id === piece.id),
+      piece,
+    );
+  }
+  mate.radius = 176;
+  for (let i = 0; i < 26; i++) assert.notEqual(step().action, 'split');
+  assert(pilot.lastPassAt > 0);
+  assert(Array.from({ length: 6 }, () => step()).some((r) => r.pass && r.action === 'split'));
+});
+test('a straggler, approaching threat, piece cap or missing second view cancels the group pass', () => {
+  for (const change of [
+    (g) => g.team.partner.cells.pop(),
+    (g) => (g.team.partner.cells[3].x -= 40),
+    (g) => g.team.partner.cells.push({ serverId: 90, x: 1200, y: 0, vx: -3200, radius: 100 }),
+    (g) => (g.f.limit = 7),
+    (g) => (g.state.cells[3].x = -540),
+    (g) => g.team.partner.obstacles.push({ x: -290, y: 0, radius: 55 }),
+  ]) {
+    const g = fourPieces();
+    change(g);
+    for (let i = 0; i < 6; i++) assert.notEqual(g.step().action, 'split');
+  }
+});
+
+test('receiver waits for the launched pieces unless danger arrives', () => {
+  const { team, mate, step, state } = game();
+  mate.radius = 95;
+  team.support = false;
+  team.partner.incoming = true;
+  step();
+  const hold = step();
+  assert.equal(hold.reason, 'Receiving mass');
+  assert.deepEqual(hold.aim, { x: 600, y: 300 });
+  state.cells.push({ ...mate, id: 9, serverId: 9, ownerId: 9, radius: 180, x: -230 });
+  assert.equal(step().reason, 'Escaping');
+});
+
+test('a different receiver piece cannot confirm the previous pass', () => {
+  const { step, f, pilot, mate, self } = game();
+  step();
+  step();
+  step();
+  pilot.sent(step(), f.observedAt);
+  self.radius = 71;
+  mate.radius = 127;
+  mate.serverId = 53;
+  for (let n = 0; n < 40; n++) assert.notEqual(step().action, 'split');
+  assert.equal(pilot.lastPassAt, 0);
 });
