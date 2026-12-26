@@ -48,6 +48,13 @@
           >
         </div>
         <p id="error" role="status" hidden></p>
+        <details id="memory">
+          <summary>Auto memory <span id="samples">On this device</span></summary>
+          <p>Auto ranks safe targets using past splits. Results stay on this device.</p>
+          <div id="mode-counts"></div>
+          <button type="button" id="reset-learning" hidden>Reset memory</button>
+          <span id="memory-status" role="status"></span>
+        </details>
       </section>
       <footer>
         Unofficial Gota.io extension <a href="privacy.html" target="_blank">Privacy</a>

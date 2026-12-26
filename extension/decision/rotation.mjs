@@ -1,3 +1,4 @@
+import { shotKey } from './learning.mjs';
 import { assess, clearRead, launchArea } from './target.mjs';
 import { readMode } from './mode.mjs';
 
@@ -199,7 +200,7 @@ function approach(view, partner, pilot, now, justCaught = false) {
       view.lead.radius > shot.run.radius * 0.82)
   )
     return null;
-  const { rules, limit } = readMode(view.f);
+  const { rules, limit, name } = readMode(view.f);
   if (!rules.attack || !limit) return null;
   const q = partner.lead;
   const near = launchArea(view.own);
@@ -277,7 +278,17 @@ function approach(view, partner, pilot, now, justCaught = false) {
         const recovery =
           (1 + 0.2 * alignment) /
           (1 + Math.max(0, back - 1.1) * 0.35 + (hops - 1) * (covered ? 0.13 : 0.32));
-        const weight = recovery * (fresh ? 1.65 : 1);
+        const preference =
+          pilot.memory?.weight(
+            shotKey(name, {
+              distance: d / p.radius,
+              reach,
+              burst: fresh,
+              hops,
+              team: true,
+            }),
+          ) ?? 1;
+        const weight = recovery * (fresh ? 1.65 : 1) * preference;
         lines.push({
           owner: t.ownerId,
           target: t.serverId,

@@ -67,6 +67,7 @@ async function mount() {
   observer.disconnect();
   Object.assign(settings, await storage.get(defaults));
   storage.onChanged.addListener((changes) => {
+    if (!Object.keys(defaults).some((key) => changes[key])) return;
     for (const key of Object.keys(defaults))
       if (changes[key]) settings[key] = changes[key].newValue ?? defaults[key];
     render();

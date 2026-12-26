@@ -1,3 +1,4 @@
+import { splitOutcome } from './learning.mjs';
 import { distantSpawn } from './spawn.mjs';
 import { handoff } from './handoff.mjs';
 import { SplitReads, intercept } from './bursts.mjs';
@@ -301,7 +302,8 @@ function crowdedRoute(own, other, f, rules, team, blocked, previous, now) {
 }
 
 class Pilot {
-  constructor() {
+  constructor(memory) {
+    this.memory = memory;
     this.reset();
   }
   reset() {
@@ -330,7 +332,8 @@ class Pilot {
     this.manualFeed = null;
     this.chase = null;
   }
-  suspend() {
+  suspend(matching = false) {
+    if (this.pending && !matching) this.pending.shotKey = null;
     this.burst = null;
     this.gate.reset();
     this.returnReady = null;
@@ -362,10 +365,28 @@ class Pilot {
       return;
     }
     this.feed = null;
+    const previous = this.pending;
     this.pending = { ...decision.outcome, at: now };
+    // A follow-up tap and its initial split have one outcome between them.
+    if (
+      previous?.run &&
+      decision.outcome.run &&
+      previous.owner === decision.outcome.owner &&
+      previous.target === decision.outcome.target
+    ) {
+      this.pending.shotKey = previous.shotKey;
+      this.pending.generation = previous.generation;
+    }
     if (decision.pass) this.passCount++;
     else this.lastAttackAt = now;
     this.recoverUntil = now + (decision.outcome.turn ? 250 : 600);
+  }
+  learn(own, other, f, now) {
+    const p = this.pending;
+    if (!p.shotKey || !p.launchSeen || !this.memory || p.generation !== this.memory.generation)
+      return;
+    const caught = splitOutcome(p, own, other, now, f);
+    if (caught !== undefined) this.memory.record(p.shotKey, caught);
   }
   checkPass(team, state, f, own, now) {
     const p = this.pending,
@@ -466,7 +487,23 @@ class Pilot {
   }
   update(state, f, allies = [], now = Date.now(), team = null) {
     if (!usable(state, f, now)) {
-      this.suspend();
+      // The HUD can lag the cell table immediately after a split. Always
+      // pause input. Only keep the question open during a brief recount.
+      const matching =
+        this.pending?.shotKey &&
+        now - this.pending.at <= 450 &&
+        !state?.stale &&
+        f?.alive &&
+        f.menu === false &&
+        !f.editing &&
+        !f.disrupted &&
+        f.ownershipSource === 'wasm-correlated-v1' &&
+        /^(Count |Matching pieces )/.test(f.issue) &&
+        f.networkAt >= this.pending.packet &&
+        Math.abs(now - f.networkAt) <= 200 &&
+        Math.abs(now - f.observedAt) <= 200 &&
+        this.context === JSON.stringify([f.lobby, f.selfOwnerId, readMode(f).key]);
+      this.suspend(!!matching);
       return wait(f?.menu ? 'In menu' : 'Waiting for cells');
     }
     const own = state.cells.filter((c) => c.isSelf),
@@ -527,6 +564,28 @@ class Pilot {
         own.length !== 1)
     )
       this.feed = null;
+    if (this.pending?.shotKey) {
+      const p = this.pending;
+      const reassigned = state.cells.some(
+        (c) => c.serverId === p.target && (c.ownerId !== p.owner || c.protected),
+      );
+      if (
+        !state.ownershipVerified ||
+        !r.attack ||
+        f.allyUncertain ||
+        f.disrupted ||
+        (f.uncertain && !team?.partyConfirmed) ||
+        allies.includes(p.owner) ||
+        p.partner !== team?.ally ||
+        p.turnKey !== team?.turn?.key ||
+        team?.partner?.incoming ||
+        reassigned ||
+        own.length > p.count * 2 ** (p.waves || 1)
+      )
+        p.shotKey = null;
+      else if (own.length > p.count && now - p.at <= 550 && f.networkAt > Math.max(p.at, p.packet))
+        p.launchSeen = true;
+    }
     if (this.pending?.received) {
       this.checkPass(team, state, f, own, now);
       if (this.lastPassAt === now && !this.burst) return wait('Pass confirmed');
@@ -548,12 +607,14 @@ class Pilot {
     ) {
       // A confirmed catch can be passed back before the normal shot cooldown.
       // Keep that cooldown for attacks so one catch can't start a blind chain.
+      this.learn(own, other, f, now);
       if (this.pending.run) this.recoverUntil = now;
       this.returnReady = team.turn.key;
       this.misses = 0;
       this.pending = null;
     } else if (this.pending && now - this.pending.at >= 750) {
       const p = this.pending;
+      this.learn(own, other, f, now);
       if (now - p.at < 2200 && mass(own) < p.mass * 1.025) {
         this.misses = Math.min(this.misses + 1, 4);
         this.blocked.set(p.owner, now + 3000 * this.misses);
@@ -802,11 +863,12 @@ class Pilot {
       this.gate.reset();
       return steer;
     }
+    const policy = { ...r, memory: this.memory, modeName: mode.name };
     let plan = assess(
       state,
       f,
       {
-        ...r,
+        ...policy,
         reach: r.reach - this.misses * 0.12,
         blocked: this.blocked,
         bursts,
@@ -823,7 +885,7 @@ class Pilot {
       allies,
     );
     if (mode.name === 'Beta2' && !team && !allies.length && !this.misses)
-      plan = counterLine(state, f, r, bursts, this.blocked, now, plan);
+      plan = counterLine(state, f, policy, bursts, this.blocked, now, plan);
     if (plan.action !== 'candidate') {
       this.gate.reset();
       return steer;
@@ -850,7 +912,7 @@ class Pilot {
       !this.gate.observe(
         plan,
         state.observedAt,
-        plan.sweep ? 3 : plan.burst ? 2 : r.confirmations,
+        plan.sweep ? 3 : plan.burst ? 2 : r.confirmations + Number(plan.recheck),
         now,
       )
     )
@@ -866,6 +928,14 @@ class Pilot {
       key: plan.key,
       cooldown: run ? 55 : r.cooldown + this.misses * 350,
       outcome: {
+        shotKey:
+          state.ownershipVerified &&
+          (!f.uncertain || team?.partyConfirmed) &&
+          !team?.partner?.incoming
+            ? plan.shotKey
+            : null,
+        generation: this.memory?.generation,
+        partner: team?.ally,
         nativeWaves: plan.nativeWaves,
         run: run
           ? {

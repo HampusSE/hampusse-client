@@ -4,9 +4,31 @@ import { Session, playable } from './tracking/session.mjs';
 import { CellStore } from './tracking/cell-store.mjs';
 import { RadarStore } from './tracking/radar-store.mjs';
 import { Driver } from './decision/driver.mjs';
+import { SplitMemory } from './decision/learning.mjs';
 import { squad, pairing, steeringGrace, holdingForPartner } from './decision/team.mjs';
 import { readMode } from './decision/mode.mjs';
 import { setupMate } from './team-setup.mjs';
+
+// All linked tabs share a single writer. A reset waits for older saves so a
+// delayed write cannot bring back a previous model.
+let saved = Promise.resolve(true);
+function saveLearning(splitMemory) {
+  saved = saved
+    .then(() => chrome.storage.local.set({ splitMemory }))
+    .then(
+      () => true,
+      () => false,
+    );
+}
+const learning = chrome.storage.local
+  .get('splitMemory')
+  .then(({ splitMemory }) => new SplitMemory(splitMemory, saveLearning))
+  .catch(() => new SplitMemory(null, saveLearning));
+export async function resetLearning() {
+  const memory = await learning;
+  memory.reset();
+  return saved;
+}
 
 const games = new Map(),
   pending = new Map(),
@@ -81,7 +103,7 @@ export function disconnect() {
   for (const g of players()) unlink(g.id);
   pending.clear();
 }
-function create(id, setup) {
+function create(id, setup, memory) {
   const session = new Session(id);
   const store = new CellStore();
   const tracker = {
@@ -192,6 +214,7 @@ function create(id, setup) {
         group.allies.every((n) => tracker.allies.includes(n))
       );
     },
+    memory,
   );
   game.publish = () => {
     game.sent = Date.now();
@@ -463,8 +486,10 @@ async function poll(game) {
   }
 }
 async function link(id, setup = null) {
-  if (games.has(id) || games.size >= 4 || (setup && !primary)) return;
-  const game = create(id, setup);
+  const token = generation;
+  const memory = await learning;
+  if (token !== generation || games.has(id) || games.size >= 4 || (setup && !primary)) return;
+  const game = create(id, setup, memory);
   games.set(id, game);
   primary ??= game;
   try {

@@ -23,6 +23,12 @@ Click **Connect** in the extension, then **Link game** in Gota.io. Choose **Team
 
 **F2** toggles Auto for the current player. **F8** stops it for everyone.
 
+## Auto memory
+
+Auto keeps a small record of the splits it can verify. After three clear results for a particular kind of shot, it starts adjusting how it ranks similar targets. Beta2, FFA, Duel and High cap have separate records. More recent outcomes carry more weight. The safety checks still run first.
+
+Open the extension and expand **Auto memory** to check the count or reset it. Results stay in the current browser profile. [How to run the simulator](docs/build.md#split-simulator)
+
 The extension requests debugger access to read game state and send inputs in linked games. Use these features only where permitted. The demo uses a simulated match.
 
 [Playing with a teammate](docs/playing.md) · [Privacy](docs/privacy.md) · [Checksums](https://github.com/HampusSE/hampusse-client/releases/latest/download/SHA256SUMS.txt) · [MIT](LICENSE)

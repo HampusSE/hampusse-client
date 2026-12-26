@@ -27,3 +27,11 @@ npm run test:linked -- -Brave
 The dashboard test checks the Windows controls without showing a window. The linked test temporarily registers a uniquely named native host for the current user. It pre-grants native messaging to a test copy of the extension, checks tracking and inputs against simulated game windows, then removes the registration. The fixture emulates the previously observed Gota.io 3.9.2 scene, ownership layout and account controls. Current game compatibility needs a live check.
 
 The installer registers the host for the current Windows user. Google Chrome uses the Google\Chrome registry branch. Brave on Windows uses the Chromium branch. The Brave test requires Brave in Program Files. It only accepts the extension ID in `companion/host.json`. If you fork this under a different store ID, update that file, the origin check in `companion/Host.cs` and the public key in `extension/manifest.json`.
+
+## Split simulator
+
+Run `node tools/simulate-auto.cjs 9075384 100` on Node 24 for a repeatable comparison. Lower the last argument to 2 for a quick check.
+
+Each trial gives the same moving targets to three versions of Auto. One has empty memory, one uses a saved snapshot, and one keeps updating. The simulator scores aim against a simple model of travel, delay and evasion. It includes a change in conditions to check whether the saved preference can become harmful. The mass columns measure captured area relative to starting area.
+
+The simulator runs offline. It leaves browser storage untouched. A higher catch rate in these scenarios does not predict a live win rate.

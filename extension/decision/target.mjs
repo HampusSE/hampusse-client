@@ -1,3 +1,4 @@
+import { shotKey } from './learning.mjs';
 import { uniqueKey, readMode } from './mode.mjs';
 
 // A fading sprite at the map edge is common during a split run. Keep it
@@ -300,10 +301,29 @@ function assess(state, frame, settings, now = Date.now(), allies = []) {
         settings.run || settings.sweep
           ? lineGain(p, t, others, allies, x, y, leadTime, settings.run?.hops || 1, margin)
           : { gain: t.radius ** 2 + Math.min(t.radius ** 2, bonus * 0.6), catches: 1 };
-      const score = ((burst ? 1.8 : 1) * gain) / (1 + distance / p.radius);
+      // Only rank lines that already passed the mass, screen and collision checks.
+      const key =
+        settings.memory &&
+        shotKey(settings.modeName, {
+          distance: distance / p.radius,
+          reach: settings.reach,
+          burst,
+          hops: settings.run?.hops,
+          team: !!settings.team,
+        });
+      const weight = settings.memory?.weight(key) ?? 1;
+      const score = ((burst ? 1.8 : 1) * gain * weight) / (1 + distance / p.radius);
       if (!result || score > result.score)
         result = {
           action: 'candidate',
+          shotKey: key,
+          // Give a marginal solo shot one more fresh packet after a string of misses.
+          recheck:
+            !burst &&
+            !settings.team &&
+            !settings.run &&
+            weight < 0.8 &&
+            distance > 0.92 * settings.reach * p.radius,
           burst,
           score,
           gain,

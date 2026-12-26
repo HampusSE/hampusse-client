@@ -21,7 +21,7 @@ header {
   position: relative;
   isolation: isolate;
   overflow: hidden;
-  padding: 18px 20px 21px;
+  padding: 14px 20px 15px;
   background: linear-gradient(125deg, #22242b, #191b21 70%);
   border-bottom: 1px solid var(--line);
 }
@@ -78,7 +78,7 @@ h2 {
   font-weight: 500;
 }
 .hero {
-  margin-top: 15px;
+  margin-top: 10px;
   justify-content: flex-start;
   gap: 14px;
 }
@@ -118,7 +118,7 @@ h2 {
   font-size: 13px;
   font-weight: 650;
   letter-spacing: 0.1px;
-  margin: 15px 3px 8px;
+  margin: 12px 3px 7px;
 }
 section {
   background: #1e2026;
@@ -128,7 +128,7 @@ section {
 }
 label {
   cursor: pointer;
-  min-height: 42px;
+  min-height: 39px;
 }
 label + label,
 label:last-child {
@@ -236,7 +236,7 @@ p {
   color: #ffcc87;
 }
 footer {
-  padding: 12px 2px;
+  padding: 10px 2px;
   color: #b9becc;
   font-size: 11px;
 }
@@ -277,7 +277,7 @@ footer a {
 .shortcuts {
   display: flex;
   gap: 18px;
-  margin: 12px 0 15px;
+  margin: 10px 0 12px;
   color: #d4d7e0;
   font-size: 12px;
 }
@@ -289,4 +289,31 @@ kbd {
   margin-right: 3px;
   padding: 2px 5px;
   font: 600 11px system-ui;
+}
+#memory {
+  border-top: 1px solid var(--line);
+  padding-top: 9px;
+  margin-top: 10px;
+}
+#memory summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+#samples {
+  float: right;
+  font-variant-numeric: tabular-nums;
+  color: #bfc4d1;
+  font-weight: 400;
+}
+#memory p,
+#mode-counts:not(:empty) {
+  margin-top: 7px;
+}
+#reset-learning {
+  margin: 7px 0 0;
+  padding-left: 0;
+  color: var(--accent);
+}
+#memory-status {
+  color: var(--accent);
 }

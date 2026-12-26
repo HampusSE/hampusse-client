@@ -6,6 +6,8 @@ HampusSE Client is an unofficial extension for play.gota.io. The extension and W
 
 The extension reads the game’s visible HUD and displays the native minimap, leaderboard and stats in movable widgets. It saves your theme, layout and ad filter choices in local browser storage. JSON layout files contain only widget positions, sizes and visibility. To clear your settings, remove the extension.
 
+Auto memory stores aggregate split results in the local browser profile. It groups them by game mode, solo or team play, range, type of attack and number of splits. It saves no names, player IDs, game recordings or chat messages. This memory stays between sessions until you select Reset memory in the extension popup or remove the extension.
+
 ## Optional Windows companion
 
 When you click Connect and grant native messaging access, the Windows companion gets a temporary number, mass, piece count, FPS, ping, tracked cell count and control state for up to four Gota.io tabs. It can switch views, toggle Auto and stop all players. The dashboard stores these values and peak mass in memory until you disconnect.

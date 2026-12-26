@@ -6,6 +6,7 @@ const files = [
   'decision/bursts.mjs',
   'decision/driver.mjs',
   'decision/handoff.mjs',
+  'decision/learning.mjs',
   'decision/mode.mjs',
   'decision/pilot.mjs',
   'decision/rotation.mjs',

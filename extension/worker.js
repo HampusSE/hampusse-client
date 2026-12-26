@@ -1,4 +1,4 @@
-import { control, disconnect, status as matchStatus, stopAll } from './match.mjs';
+import { control, disconnect, resetLearning, status as matchStatus, stopAll } from './match.mjs';
 const host = 'se.hampusse.gota';
 const gameURL = 'https://play.gota.io/*';
 let port,
@@ -168,6 +168,13 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
   }
   if (sender.url !== chrome.runtime.getURL('popup.html')) return;
   if (message.type === 'status') reply({ connected });
+  if (message.type === 'resetLearning') {
+    resetLearning().then(
+      (ok) => reply({ ok }),
+      () => reply({ ok: false }),
+    );
+    return true;
+  }
   if (message.type === 'stop') {
     stop();
     reply({ connected: false });

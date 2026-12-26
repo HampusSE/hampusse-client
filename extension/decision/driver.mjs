@@ -77,13 +77,13 @@ function playLabel(result) {
 }
 
 class Driver {
-  constructor(input, tracker, allowed, notify, canAttack = () => true) {
+  constructor(input, tracker, allowed, notify, canAttack = () => true, memory) {
     this.canAttack = canAttack;
     this.input = input;
     this.tracker = tracker;
     this.allowed = allowed;
     this.notify = notify;
-    this.pilot = new Pilot();
+    this.pilot = new Pilot(memory);
     this.epoch = 0;
     this.status = 'Waiting for cells';
     this.recent = [];
