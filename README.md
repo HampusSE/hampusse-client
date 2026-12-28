@@ -1,34 +1,44 @@
-# HampusSE Client
+# HampusSE Client för Gota.io
 
-I wanted to move the minimap in Gota.io. That turned into a custom HUD and a way to keep an eye on two games at once.
+**Svenska** · [English](README.en.md)
 
-**[Download for Chrome and Brave](https://github.com/HampusSE/hampusse-client/releases/latest/download/HampusSE-Chrome.zip)** · [Windows companion](https://github.com/HampusSE/hampusse-client/releases/latest/download/HampusSE-Companion-Setup.exe) · [What's new](https://github.com/HampusSE/hampusse-client/releases/latest)
+HampusSE Client är ett webbläsartillägg för Gota.io som låter dig anpassa spelets HUD i Chrome och Brave. Du kan flytta och ändra storlek på minikartan, topplistan och statistikpanelen. Med det valfria Windows-programmet kan du även koppla ihop flera spelfönster och dela radar mellan dem.
 
-![Editing the HUD and checking recent plays with two linked windows in a simulated match](docs/hud.gif)
+**[Hämta tillägget för Chrome och Brave](https://github.com/HampusSE/hampusse-client/releases/latest/download/HampusSE-Chrome.zip)** · [Koppla ihop två fönster](#koppla-ihop-två-fönster) · [Senaste versionen](https://github.com/HampusSE/hampusse-client/releases/latest)
 
-## Set up the HUD
+![Två länkade spelfönster i en simulerad match. Här syns hur du flyttar delar av HUD:en och ser de senaste kommandona.](docs/hud.gif)
 
-1. Extract the ZIP somewhere you’ll keep it.
-2. Open `chrome://extensions` or `brave://extensions` and enable **Developer mode**.
-3. Choose **Load unpacked** and select the folder containing `manifest.json`.
-4. Reload [Gota.io](https://play.gota.io/). Click **Layout** to move or resize a widget, then **Done**.
+## Installera tillägget och anpassa HUD:en
 
-Updating? Replace the files in the same folder, click **Reload** on the extension and refresh your game tabs.
+Tillägget sparar din layout lokalt i webbläsaren.
 
-## Play across windows
+1. Packa upp ZIP-filen där du vill ha tillägget. Låt mappen ligga kvar efter installationen.
+2. Öppna `chrome://extensions` eller `brave://extensions` och slå på **Programmerarläge**.
+3. Välj **Läs in opaketerat tillägg** och öppna mappen som innehåller `manifest.json`.
+4. Ladda om [Gota.io](https://play.gota.io/). Klicka på **Layout**, dra minikartan dit du vill ha den och klicka på **Done**.
 
-The optional [Windows companion](https://github.com/HampusSE/hampusse-client/releases/latest/download/HampusSE-Companion-Setup.exe) adds cell rings, shared radar, party setup and Auto. The installer is unsigned. You can [build it yourself](docs/build.md).
+För att finjustera placeringen öppnar du **Layout** och trycker på **Tab** tills rätt panel är markerad. Använd piltangenterna för att flytta panelen och **Skift** + piltangenterna för att ändra storleken. Med **Undo** kan du ångra den senaste ändringen innan du stänger **Layout**.
 
-Click **Connect** in the extension, then **Link game** in Gota.io. Choose **Teammate** for another player or **Scout** to spectate. The pulse icon shows recent inputs and which ones the game confirmed.
+När du uppdaterar tillägget ersätter du filerna i samma mapp. Klicka på **Ladda om** på tilläggssidan och ladda sedan om spelflikarna.
 
-**F2** toggles Auto for the current player. **F8** stops it for everyone.
+## Koppla ihop två fönster
 
-## Auto memory
+Med det valfria Windows-programmet kan du dela radar mellan fönstren, se ringar runt cellerna och använda **Auto**. [Hämta Windows-programmet](https://github.com/HampusSE/hampusse-client/releases/latest/download/HampusSE-Companion-Setup.exe) eller [bygg det själv](docs/build.md#windows). Installationsfilen är osignerad.
 
-Auto keeps a small record of the splits it can verify. After three clear results for a particular kind of shot, it starts adjusting how it ranks similar targets. Beta2, FFA, Duel and High cap have separate records. More recent outcomes carry more weight. The safety checks still run first.
+Tillägget behöver behörighet att använda webbläsarens felsökare för att läsa av spelet och skicka kommandon i länkade fönster. Använd funktionerna bara där de är tillåtna.
 
-Open the extension and expand **Auto memory** to check the count or reset it. Results stay in the current browser profile. [How to run the simulator](docs/build.md#split-simulator)
+1. Klicka på **Connect** i tillägget och sedan på **Link game** i Gota.io.
+2. Välj **Teammate** för att öppna ett andra spelfönster. Klienten försöker ansluta den andra spelaren till din grupp. Med **Scout** öppnas fönstret i åskådarläge.
+3. Öppna **Recent plays** via pulsikonen. **Sent** betyder att webbläsaren tog emot kommandot. **Unconfirmed** betyder att klienten inte kunde bekräfta resultatet i tid.
 
-The extension requests debugger access to read game state and send inputs in linked games. Use these features only where permitted. The demo uses a simulated match.
+**F2** slår på eller av Auto för spelaren i det aktuella fönstret. **F8** stoppar Auto för alla spelare och avbryter pågående försök att koppla ihop dem. Välj **HUD only** i huvudfönstret för att koppla bort felsökaren från alla spel.
 
-[Playing with a teammate](docs/playing.md) · [Privacy](docs/privacy.md) · [Checksums](https://github.com/HampusSE/hampusse-client/releases/latest/download/SHA256SUMS.txt) · [MIT](LICENSE)
+## Så använder Auto tidigare resultat
+
+Auto registrerar träffar och missar för olika typer av splits. Efter tre bekräftade försök av samma typ börjar resultaten påverka hur Auto prioriterar mål. Nyare resultat väger tyngre. Säkerhetskontrollerna körs alltid först.
+
+Resultaten sparas i din webbläsarprofil, separat för Beta2, FFA, Duel och High cap. Öppna **Auto memory** i tillägget för att se antalet sparade resultat. Välj **Reset memory** för att rensa dem.
+
+Guiderna är på engelska.
+
+[Spela med en lagkamrat](docs/playing.md) · [Testa split-simulatorn](docs/build.md#split-simulator) · [Vilka uppgifter sparas?](docs/privacy.md) · [Kontrollsummor](https://github.com/HampusSE/hampusse-client/releases/latest/download/SHA256SUMS.txt) · [MIT-licens](LICENSE)
